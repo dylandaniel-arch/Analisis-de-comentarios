@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
 from app.models import SENTIMIENTO_PENDIENTE
-from app.services import ai_analyzer
+from app import ai_service
 
 TOP_N = 5
 
@@ -58,7 +58,7 @@ def get_comment(db: Session, comment_id: int) -> models.Comment | None:
     return db.get(models.Comment, comment_id)
 
 
-def add_comment(db: Session, product: models.Product, data: schemas.CommentCreate) -> models.Comment:
+async def add_comment(db: Session, product: models.Product, data: schemas.CommentCreate) -> models.Comment:
     """Guarda el comentario y después lo analiza con IA.
 
     Se guarda primero para que el comentario nunca se pierda aunque el análisis falle.
@@ -75,19 +75,38 @@ def add_comment(db: Session, product: models.Product, data: schemas.CommentCreat
     db.add(comment)
     db.commit()
 
-    _apply_analysis(comment, product.name)
+    await _apply_analysis(comment, product.name)
     db.commit()
     return comment
 
 
-def reanalyze_comment(db: Session, comment: models.Comment) -> models.Comment:
-    _apply_analysis(comment, comment.product.name)
+def pending_comments(db: Session) -> list[models.Comment]:
+    stmt = (
+        select(models.Comment)
+        .where(models.Comment.sentiment == SENTIMIENTO_PENDIENTE)
+        .order_by(models.Comment.id)
+    )
+    return list(db.scalars(stmt))
+
+
+def delete_product(db: Session, product: models.Product) -> None:
+    db.delete(product)
+    db.commit()
+
+
+def delete_comment(db: Session, comment: models.Comment) -> None:
+    db.delete(comment)
+    db.commit()
+
+
+async def reanalyze_comment(db: Session, comment: models.Comment) -> models.Comment:
+    await _apply_analysis(comment, comment.product.name)
     db.commit()
     return comment
 
 
-def _apply_analysis(comment: models.Comment, product_name: str) -> None:
-    outcome = ai_analyzer.analyze_text(comment.text, product_name=product_name, rating=comment.rating)
+async def _apply_analysis(comment: models.Comment, product_name: str) -> None:
+    outcome = await ai_service.procesar_con_ia(comment.text, producto=product_name, calificacion=comment.rating)
     comment.analysis_model = outcome.model
     comment.analyzed_at = datetime.now()
     if outcome.result is not None:
@@ -147,6 +166,16 @@ def build_summary(comments: list[models.Comment]) -> schemas.ProductSummary:
         top_strengths=_top(c.strengths for c in cronologico),
         top_weaknesses=_top(c.weaknesses for c in cronologico),
     )
+
+
+def store_overview(products: list[models.Product]) -> dict:
+    """Indicadores globales de la tienda para el panel de administración."""
+    comments = [c for p in products for c in p.comments]
+    summary = build_summary(comments)
+    return {
+        "total_products": len(products),
+        "summary": summary,
+    }
 
 
 # --------------------------------------------------------------------------- #

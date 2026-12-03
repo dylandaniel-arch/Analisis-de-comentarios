@@ -26,7 +26,13 @@ class AnalysisResult(BaseModel):
     def _normalizar_sentimiento(cls, v):
         if isinstance(v, str):
             v = v.strip().lower()
-            return {"positive": "positivo", "negative": "negativo", "neutral": "neutro"}.get(v, v)
+            return {
+                "positive": "positivo",
+                "negative": "negativo",
+                "neutral": "neutro",
+                "mixto": "neutro",
+                "mixed": "neutro",
+            }.get(v, v)
         return v
 
     @field_validator("puntos_fuertes", "fallos", mode="before")

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}Panel{% endblock %} · Administración MiTienda</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body class="admin">
+  <header class="admin-bar">
+    <div class="container topbar-inner">
+      <a class="brand" href="/admin">⚙️ MiTienda <span class="brand-tag">Admin</span></a>
+      <nav>
+        <a href="/admin">Resumen</a>
+        <a href="/admin/productos/nuevo">+ Nuevo producto</a>
+        <a href="/" target="_blank" rel="noopener">Ver tienda ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="status-row">
+      {% if ia_configurada() %}
+        <span class="status status-ok">● IA activa: {{ proveedor_ia() }} · {{ modelo_ia() }}{% if modelo_respaldo_ia() %} (respaldo: {{ modelo_respaldo_ia() }}){% endif %}</span>
+      {% else %}
+        <span class="status status-warn">● IA no configurada: las opiniones quedarán pendientes de análisis</span>
+      {% endif %}
+      {% if not admin_protegido() %}
+        <span class="status status-warn">● Panel sin contraseña: define ADMIN_PASSWORD en .env</span>
+      {% endif %}
+    </div>
+
+    {% if notice %}
+      <div class="flash flash-{{ notice[0] }}">{{ notice[1] }}</div>
+    {% endif %}
+    {% if analizando %}
+      <div class="flash flash-info">⏳ Hay un análisis de opiniones pendientes en curso. Recarga la página para ver el progreso.</div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="container footer">Panel de administración · análisis de opiniones con IA</footer>
+</body>
+</html>

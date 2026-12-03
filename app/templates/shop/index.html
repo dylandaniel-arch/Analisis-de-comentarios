@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Productos{% endblock %}
+{% block title %}Catálogo{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Productos</h1>
-  <span class="meta">{{ products|length }} producto{{ '' if products|length == 1 else 's' }}</span>
-</div>
+<section class="hero">
+  <h1>Descubre nuestros productos</h1>
+  <p class="meta">Elige, compara y cuéntanos tu experiencia: tu opinión ayuda a otros clientes.</p>
+</section>
 
 {% if products %}
   <div class="grid">
@@ -26,24 +26,13 @@
             {% endif %}
             {{ p.comment_count }} opini{{ 'ón' if p.comment_count == 1 else 'ones' }}
           </p>
-          {% if p.comment_count %}
-            <div class="mini-counts">
-              <span class="badge badge-positivo">😊 {{ p.sentiment_counts.positivo }}</span>
-              <span class="badge badge-neutro">😐 {{ p.sentiment_counts.neutro }}</span>
-              <span class="badge badge-negativo">😞 {{ p.sentiment_counts.negativo }}</span>
-              {% if p.sentiment_counts.pendiente %}
-                <span class="badge badge-pendiente">⏳ {{ p.sentiment_counts.pendiente }}</span>
-              {% endif %}
-            </div>
-          {% endif %}
         </div>
       </a>
     {% endfor %}
   </div>
 {% else %}
   <div class="empty panel">
-    <p>Aún no hay productos.</p>
-    <a class="btn btn-primary" href="/productos/nuevo">Sube el primero</a>
+    <p>Todavía no hay productos a la venta. ¡Vuelve pronto!</p>
   </div>
 {% endif %}
 {% endblock %}

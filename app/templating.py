@@ -5,7 +5,8 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
-from app.services import ai_analyzer
+from app.security import admin_protegido
+from app import ai_service
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
@@ -32,4 +33,11 @@ def pct(part: int, total: int) -> float:
 
 
 templates.env.filters.update(money=money, stars=stars, fecha=fecha)
-templates.env.globals.update(pct=pct, ia_configurada=ai_analyzer.is_configured, modelo_ia=ai_analyzer.get_model)
+templates.env.globals.update(
+    pct=pct,
+    ia_configurada=ai_service.is_configured,
+    modelo_ia=ai_service.get_model,
+    modelo_respaldo_ia=ai_service.get_fallback_model,
+    proveedor_ia=ai_service.provider_label,
+    admin_protegido=admin_protegido,
+)

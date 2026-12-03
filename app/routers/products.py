@@ -5,12 +5,19 @@ from sqlalchemy.orm import Session
 
 from app import schemas
 from app.database import get_db
+from app.security import require_admin
 from app.services import catalog
 
 router = APIRouter(prefix="/api/products", tags=["productos"])
 
 
-@router.post("", response_model=schemas.ProductOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=schemas.ProductOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+    summary="Crear producto (requiere credenciales de administrador)",
+)
 def create_product(data: schemas.ProductCreate, db: Session = Depends(get_db)):
     product = catalog.create_product(db, data)
     return catalog.product_out(product)

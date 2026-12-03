@@ -13,12 +13,25 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
+ADMIN = ("admin", "secreto-de-test")
+
+_AI_VARS = [
+    "AI_PROVIDER",
+    "GROQ_API_KEY",
+    "GROQ_MODEL",
+    "GEMINI_API_KEY",
+    "GEMINI_MODEL",
+    "GEMINI_FALLBACK_MODEL",
+]
+
 
 @pytest.fixture(autouse=True)
-def _sin_clave_real(monkeypatch):
-    """Los tests nunca llaman a Groq de verdad."""
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.delenv("GROQ_MODEL", raising=False)
+def _entorno_controlado(monkeypatch):
+    """Los tests nunca llaman a una IA real y usan credenciales de admin conocidas."""
+    for var in _AI_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ADMIN_USER", ADMIN[0])
+    monkeypatch.setenv("ADMIN_PASSWORD", ADMIN[1])
 
 
 @pytest.fixture()

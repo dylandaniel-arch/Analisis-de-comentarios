@@ -1,16 +1,17 @@
-{% extends "base.html" %}
-{% block title %}Subir producto{% endblock %}
+{% extends "admin/base.html" %}
+{% block title %}Nuevo producto{% endblock %}
 {% block content %}
-<a class="back" href="/">← Volver a productos</a>
-<h1>Subir producto</h1>
+<a class="back" href="/admin">← Volver al resumen</a>
+<h1>Nuevo producto</h1>
 
-<form method="post" action="/productos/nuevo" class="form panel" novalidate>
+<form method="post" action="/admin/productos/nuevo" class="form panel" novalidate>
   <label for="name">Nombre *</label>
   <input id="name" name="name" maxlength="120" value="{{ data.name or '' }}" required autofocus>
   {% if errors.name %}<p class="error">{{ errors.name }}</p>{% endif %}
 
   <label for="description">Descripción *</label>
-  <textarea id="description" name="description" rows="5" maxlength="5000" required>{{ data.description or '' }}</textarea>
+  <textarea id="description" name="description" rows="6" maxlength="5000" required
+            placeholder="Características, materiales, medidas…">{{ data.description or '' }}</textarea>
   {% if errors.description %}<p class="error">{{ errors.description }}</p>{% endif %}
 
   <label for="price">Precio *</label>
@@ -22,8 +23,8 @@
   {% if errors.image_url %}<p class="error">{{ errors.image_url }}</p>{% endif %}
 
   <div class="actions">
-    <a class="btn" href="/">Cancelar</a>
-    <button class="btn btn-primary" type="submit">Publicar producto</button>
+    <a class="btn" href="/admin">Cancelar</a>
+    <button class="btn btn-primary" type="submit">Publicar en la tienda</button>
   </div>
 </form>
 {% endblock %}

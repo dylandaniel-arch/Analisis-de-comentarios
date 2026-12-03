@@ -1,0 +1,111 @@
+{% extends "admin/base.html" %}
+{% block title %}Resumen{% endblock %}
+{% block content %}
+{% set s = overview.summary %}
+{% set counts = s.sentiment_counts %}
+<div class="page-head">
+  <h1>Resumen de la tienda</h1>
+  <a class="btn btn-primary" href="/admin/productos/nuevo">+ Nuevo producto</a>
+</div>
+
+<section class="kpis">
+  <div class="kpi panel"><span class="kpi-num">{{ overview.total_products }}</span><span class="kpi-label">Productos</span></div>
+  <div class="kpi panel"><span class="kpi-num">{{ s.total_comments }}</span><span class="kpi-label">Opiniones</span></div>
+  <div class="kpi panel">
+    <span class="kpi-num">{{ '%.1f'|format(s.average_rating) if s.average_rating is not none else '—' }}</span>
+    <span class="kpi-label">Calificación media</span>
+  </div>
+  <div class="kpi panel kpi-positivo"><span class="kpi-num">{{ counts.positivo }}</span><span class="kpi-label">😊 Positivas · {{ pct(counts.positivo, s.total_comments) }}%</span></div>
+  <div class="kpi panel kpi-neutro"><span class="kpi-num">{{ counts.neutro }}</span><span class="kpi-label">😐 Neutras · {{ pct(counts.neutro, s.total_comments) }}%</span></div>
+  <div class="kpi panel kpi-negativo"><span class="kpi-num">{{ counts.negativo }}</span><span class="kpi-label">😞 Negativas · {{ pct(counts.negativo, s.total_comments) }}%</span></div>
+  <div class="kpi panel kpi-pendiente">
+    <span class="kpi-num">{{ counts.pendiente }}</span><span class="kpi-label">⏳ Pendientes de análisis</span>
+    {% if counts.pendiente %}
+      <form method="post" action="/admin/reanalizar-pendientes">
+        <input type="hidden" name="volver" value="/admin">
+        <button class="btn btn-small" type="submit">Analizar pendientes</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+
+{% if s.top_strengths or s.top_weaknesses %}
+<section class="panel summary">
+  <h2>Lo que más repiten los clientes en toda la tienda <span class="ai-tag">IA</span></h2>
+  <div class="top-lists">
+    <div>
+      <h3>👍 Puntos fuertes</h3>
+      <ol class="top-list">
+        {% for item in s.top_strengths %}
+          <li><span class="chip chip-good">{{ item.text }}</span> <span class="mentions">×{{ item.mentions }}</span></li>
+        {% else %}
+          <li class="meta">Sin datos todavía.</li>
+        {% endfor %}
+      </ol>
+    </div>
+    <div>
+      <h3>👎 Fallos</h3>
+      <ol class="top-list">
+        {% for item in s.top_weaknesses %}
+          <li><span class="chip chip-bad">{{ item.text }}</span> <span class="mentions">×{{ item.mentions }}</span></li>
+        {% else %}
+          <li class="meta">Sin datos todavía.</li>
+        {% endfor %}
+      </ol>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="panel table-panel">
+  <h2>Productos</h2>
+  {% if products %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th></th><th>Producto</th><th class="num">Precio</th><th class="num">Opiniones</th>
+            <th>Calificación</th><th>Sentimiento</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in products %}
+            {% set c = p.sentiment_counts %}
+            <tr>
+              <td class="thumb-cell">
+                {% if p.image_url %}<img class="thumb" src="{{ p.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+              </td>
+              <td><a href="/admin/productos/{{ p.id }}"><strong>{{ p.name }}</strong></a></td>
+              <td class="num">{{ p.price|money }}</td>
+              <td class="num">{{ p.comment_count }}</td>
+              <td>
+                {% if p.average_rating is not none %}
+                  <span class="stars">{{ p.average_rating|stars }}</span> {{ '%.1f'|format(p.average_rating) }}
+                {% else %}<span class="meta">—</span>{% endif %}
+              </td>
+              <td class="sentiment-cell">
+                {% if p.comment_count %}
+                  <div class="sentiment-bar small-bar" title="{{ c.positivo }} positivas, {{ c.neutro }} neutras, {{ c.negativo }} negativas, {{ c.pendiente }} pendientes">
+                    {% for key in ['positivo', 'neutro', 'negativo', 'pendiente'] %}
+                      {% if c[key] %}<span class="seg seg-{{ key }}" style="width: {{ pct(c[key], p.comment_count) }}%"></span>{% endif %}
+                    {% endfor %}
+                  </div>
+                  <span class="meta small">😊 {{ c.positivo }} · 😐 {{ c.neutro }} · 😞 {{ c.negativo }}{% if c.pendiente %} · ⏳ {{ c.pendiente }}{% endif %}</span>
+                {% else %}<span class="meta">Sin opiniones</span>{% endif %}
+              </td>
+              <td class="actions-cell">
+                <a class="btn btn-small" href="/admin/productos/{{ p.id }}">Ver análisis</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty">
+      <p>No hay productos todavía.</p>
+      <a class="btn btn-primary" href="/admin/productos/nuevo">Sube el primero</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

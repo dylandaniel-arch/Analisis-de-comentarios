@@ -3,33 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Tienda{% endblock %} · MiTienda IA</title>
+  <title>{% block title %}Tienda{% endblock %} · MiTienda</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
 </head>
-<body>
+<body class="shop">
   <header class="topbar">
     <div class="container topbar-inner">
-      <a class="brand" href="/">🛒 MiTienda <span class="brand-tag">IA</span></a>
+      <a class="brand" href="/">🛒 MiTienda</a>
       <nav>
-        <a href="/">Productos</a>
-        <a href="/docs">API</a>
-        <a class="btn btn-primary" href="/productos/nuevo">+ Subir producto</a>
+        <a href="/">Catálogo</a>
       </nav>
     </div>
   </header>
 
   <main class="container">
-    {% if not ia_configurada() %}
-      <div class="flash flash-warning">
-        <strong>IA no configurada.</strong> Falta la variable <code>GROQ_API_KEY</code>: los comentarios se guardarán
-        con sentimiento <em>pendiente</em> hasta que la configures y los reanalices.
-      </div>
-    {% endif %}
     {% block content %}{% endblock %}
   </main>
 
   <footer class="container footer">
-    Simulador de e-commerce · análisis de opiniones con Groq ({{ modelo_ia() }})
+    © MiTienda · Simulador de e-commerce
+    <span class="footer-sep">·</span>
+    <a href="/admin">Acceso administración</a>
   </footer>
 </body>
 </html>

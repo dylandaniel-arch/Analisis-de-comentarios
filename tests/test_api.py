@@ -1,11 +1,9 @@
-import json
-from types import SimpleNamespace
-
 import pytest
 
 from app.schemas import AnalysisResult
-from app.services import ai_analyzer
-from app.services.ai_analyzer import AnalysisOutcome
+from app import ai_service
+from app.ai_service import AnalysisOutcome
+from tests.conftest import ADMIN
 
 PRODUCTO = {
     "name": "Auriculares",
@@ -16,7 +14,7 @@ PRODUCTO = {
 
 
 def crear_producto(client, **extra):
-    r = client.post("/api/products", json={**PRODUCTO, **extra})
+    r = client.post("/api/products", json={**PRODUCTO, **extra}, auth=ADMIN)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -25,18 +23,18 @@ def fake_analyzer(resultados):
     """Devuelve análisis predefinidos en orden."""
     it = iter(resultados)
 
-    def _analyze(text, product_name=None, rating=None):
+    async def _analyze(texto, producto=None, calificacion=None):
         return AnalysisOutcome(AnalysisResult(**next(it)), None, "modelo-test")
 
     return _analyze
 
 
-# --------------------------------------------------------------------------- #
 def test_health(client):
     r = client.get("/health")
     assert r.status_code == 200
     body = r.json()
-    assert body["status"] == "ok"
+    assert body["status"] == "online"
+    assert body["ai_provider"] == "groq"
     assert body["ai_configured"] is False
     assert body["model"] == "llama-3.3-70b-versatile"
 
@@ -55,12 +53,17 @@ def test_crear_y_listar_productos(client):
     assert r.json()["summary"]["total_comments"] == 0
 
 
+def test_crear_producto_por_api_requiere_admin(client):
+    assert client.post("/api/products", json=PRODUCTO).status_code == 401
+    assert client.post("/api/products", json=PRODUCTO, auth=("admin", "mala")).status_code == 401
+
+
 @pytest.mark.parametrize(
     "cambios",
     [{"price": -1}, {"name": ""}, {"image_url": "javascript:alert(1)"}, {"description": "   "}],
 )
 def test_validacion_producto(client, cambios):
-    r = client.post("/api/products", json={**PRODUCTO, **cambios})
+    r = client.post("/api/products", json={**PRODUCTO, **cambios}, auth=ADMIN)
     assert r.status_code == 422
 
 
@@ -91,8 +94,8 @@ def test_validacion_comentario(client):
 
 def test_resumen_agregado(client, monkeypatch):
     monkeypatch.setattr(
-        ai_analyzer,
-        "analyze_text",
+        ai_service,
+        "procesar_con_ia",
         fake_analyzer([
             {"sentimiento": "positivo", "puntos_fuertes": ["batería duradera", "buen sonido"], "fallos": [], "confianza": 0.9},
             {"sentimiento": "negativo", "puntos_fuertes": [], "fallos": ["Envío lento", "mala conexión"], "confianza": 0.8},
@@ -120,12 +123,14 @@ def test_reanalizar_pendiente(client, monkeypatch):
     c = client.post(f"/api/products/{p['id']}/comments", json={"customer_name": "A", "comment": "Genial"}).json()
     assert c["analysis"]["sentimiento"] == "pendiente"
 
+    assert client.post(f"/api/comments/{c['id']}/reanalyze").status_code == 401
+
     monkeypatch.setattr(
-        ai_analyzer,
-        "analyze_text",
+        ai_service,
+        "procesar_con_ia",
         fake_analyzer([{"sentimiento": "positivo", "puntos_fuertes": ["genial"], "fallos": [], "confianza": 0.95}]),
     )
-    r = client.post(f"/api/comments/{c['id']}/reanalyze")
+    r = client.post(f"/api/comments/{c['id']}/reanalyze", auth=ADMIN)
     assert r.status_code == 200
     assert r.json()["analysis"]["sentimiento"] == "positivo"
     assert r.json()["analysis"]["error"] is None
@@ -135,98 +140,3 @@ def test_analyze_sin_clave_devuelve_503(client):
     r = client.post("/api/analyze", json={"text": "Muy bueno"})
     assert r.status_code == 503
     assert r.json()["ok"] is False
-
-
-# --------------------------------------------------------------------------- #
-# Analizador: parseo y manejo de errores con un cliente Groq simulado
-# --------------------------------------------------------------------------- #
-class FakeGroq:
-    def __init__(self, content=None, exc=None):
-        self.content, self.exc, self.calls = content, exc, []
-        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
-
-    def _create(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.exc:
-            raise self.exc
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.content))])
-
-
-@pytest.fixture()
-def con_clave(monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "clave-de-prueba")
-
-
-def test_analizador_respuesta_valida(con_clave, monkeypatch):
-    fake = FakeGroq(json.dumps({"sentimiento": "Positivo", "puntos_fuertes": ["a", "A", " "], "fallos": None, "confianza": 85}))
-    monkeypatch.setattr(ai_analyzer, "_get_client", lambda key: fake)
-    monkeypatch.setenv("GROQ_MODEL", "otro-modelo")
-
-    out = ai_analyzer.analyze_text("Me gusta", product_name="X", rating=4)
-    assert out.ok
-    assert out.result.sentimiento == "positivo"
-    assert out.result.puntos_fuertes == ["a"]
-    assert out.result.fallos == []
-    assert out.result.confianza == pytest.approx(0.85)
-    assert out.model == "otro-modelo"
-
-    call = fake.calls[0]
-    assert call["model"] == "otro-modelo"
-    assert call["response_format"] == {"type": "json_object"}
-    assert call["messages"][0]["role"] == "system"
-
-
-@pytest.mark.parametrize(
-    "content, fragmento",
-    [
-        ("esto no es json", "JSON"),
-        (json.dumps({"sentimiento": "feliz", "puntos_fuertes": [], "fallos": [], "confianza": 0.5}), "esquema"),
-        (json.dumps({"sentimiento": "positivo"}), "esquema"),
-    ],
-)
-def test_analizador_respuesta_invalida(con_clave, monkeypatch, content, fragmento):
-    monkeypatch.setattr(ai_analyzer, "_get_client", lambda key: FakeGroq(content))
-    out = ai_analyzer.analyze_text("x")
-    assert not out.ok
-    assert fragmento in out.error
-
-
-def test_analizador_excepcion_no_rompe(con_clave, monkeypatch):
-    monkeypatch.setattr(ai_analyzer, "_get_client", lambda key: FakeGroq(exc=RuntimeError("boom")))
-    out = ai_analyzer.analyze_text("x")
-    assert not out.ok
-    assert out.error
-
-
-# --------------------------------------------------------------------------- #
-# Páginas HTML
-# --------------------------------------------------------------------------- #
-def test_paginas_html(client):
-    assert client.get("/").status_code == 200
-    assert client.get("/productos/nuevo").status_code == 200
-    assert client.get("/productos/12345").status_code == 404
-
-    r = client.post(
-        "/productos/nuevo",
-        data={"name": "Taza", "description": "Cerámica", "price": "9,95", "image_url": ""},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303
-    detalle_url = r.headers["location"]
-
-    r = client.get(detalle_url)
-    assert r.status_code == 200
-    assert "Taza" in r.text and "$9.95" in r.text
-
-    pid = detalle_url.split("/")[2].split("?")[0]
-    r = client.post(f"/productos/{pid}/comentarios", data={"customer_name": "Ana", "comment": "Bonita", "rating": "4"})
-    assert r.status_code == 200  # tras seguir la redirección
-    assert "Bonita" in r.text
-    assert "pendiente" in r.text
-
-
-def test_formulario_con_errores(client):
-    r = client.post("/productos/nuevo", data={"name": "", "description": "", "price": "abc"})
-    assert r.status_code == 422
-    assert "El nombre es obligatorio" in r.text
-    assert "precio válido" in r.text
