@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block content %}
+{% set s = product.summary %}
+{% set counts = s.sentiment_counts %}
+{% set emoji = {'positivo': '😊', 'negativo': '😞', 'neutro': '😐', 'pendiente': '⏳'} %}
+<a class="back" href="/">← Volver a productos</a>
+
+{% if notice %}
+  <div class="flash flash-{{ notice[0] }}">{{ notice[1] }}</div>
+{% endif %}
+
+<section class="product panel">
+  <div class="product-img">
+    {% if product.image_url %}
+      <img src="{{ product.image_url }}" alt="{{ product.name }}" referrerpolicy="no-referrer">
+    {% else %}
+      <span class="placeholder">Sin imagen</span>
+    {% endif %}
+  </div>
+  <div class="product-info">
+    <h1>{{ product.name }}</h1>
+    <p class="price big">{{ product.price|money }}</p>
+    <p class="meta">
+      {% if product.average_rating is not none %}
+        <span class="stars">{{ product.average_rating|stars }}</span>
+        {{ '%.1f'|format(product.average_rating) }} / 5 ·
+      {% endif %}
+      {{ product.comment_count }} opini{{ 'ón' if product.comment_count == 1 else 'ones' }}
+    </p>
+    <p class="description">{{ product.description }}</p>
+    <p class="meta small">Publicado el {{ product.created_at|fecha }}</p>
+  </div>
+</section>
+
+<section class="summary panel">
+  <h2>Resumen de opiniones <span class="ai-tag">IA</span></h2>
+  {% if s.total_comments %}
+    <div class="sentiment-bar" role="img"
+         aria-label="{{ counts.positivo }} positivos, {{ counts.neutro }} neutros, {{ counts.negativo }} negativos, {{ counts.pendiente }} pendientes">
+      {% for key in ['positivo', 'neutro', 'negativo', 'pendiente'] %}
+        {% if counts[key] %}
+          <span class="seg seg-{{ key }}" style="width: {{ pct(counts[key], s.total_comments) }}%"></span>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="counts">
+      {% for key, label in [('positivo', 'Positivos'), ('neutro', 'Neutros'), ('negativo', 'Negativos'), ('pendiente', 'Pendientes')] %}
+        {% if key != 'pendiente' or counts.pendiente %}
+          <div class="count count-{{ key }}">
+            <span class="count-num">{{ counts[key] }}</span>
+            <span class="count-label">{{ emoji[key] }} {{ label }}</span>
+            <span class="count-pct">{{ pct(counts[key], s.total_comments) }}%</span>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="top-lists">
+      <div>
+        <h3>👍 Puntos fuertes más repetidos</h3>
+        {% if s.top_strengths %}
+          <ol class="top-list">
+            {% for item in s.top_strengths %}
+              <li><span class="chip chip-good">{{ item.text }}</span> <span class="mentions">×{{ item.mentions }}</span></li>
+            {% endfor %}
+          </ol>
+        {% else %}
+          <p class="meta">Aún no se han detectado puntos fuertes.</p>
+        {% endif %}
+      </div>
+      <div>
+        <h3>👎 Fallos más repetidos</h3>
+        {% if s.top_weaknesses %}
+          <ol class="top-list">
+            {% for item in s.top_weaknesses %}
+              <li><span class="chip chip-bad">{{ item.text }}</span> <span class="mentions">×{{ item.mentions }}</span></li>
+            {% endfor %}
+          </ol>
+        {% else %}
+          <p class="meta">Aún no se han detectado fallos.</p>
+        {% endif %}
+      </div>
+    </div>
+    {% if counts.pendiente %}
+      <p class="meta small">{{ counts.pendiente }} comentario{{ '' if counts.pendiente == 1 else 's' }} pendiente{{ '' if counts.pendiente == 1 else 's' }} de análisis: no se incluye{{ '' if counts.pendiente == 1 else 'n' }} en los puntos fuertes ni en los fallos.</p>
+    {% endif %}
+  {% else %}
+    <p class="meta">Todavía no hay opiniones para resumir.</p>
+  {% endif %}
+</section>
+
+<section id="comentarios" class="comments">
+  <h2>Opiniones de clientes</h2>
+
+  <form method="post" action="/productos/{{ product.id }}/comentarios#comentarios" class="form panel" novalidate>
+    <h3>Deja tu opinión</h3>
+    <label for="customer_name">Tu nombre *</label>
+    <input id="customer_name" name="customer_name" maxlength="80" value="{{ data.customer_name or '' }}" required>
+    {% if errors.customer_name %}<p class="error">{{ errors.customer_name }}</p>{% endif %}
+
+    <label for="comment">Comentario *</label>
+    <textarea id="comment" name="comment" rows="4" maxlength="2000" required
+              placeholder="¿Qué te gustó? ¿Qué mejorarías?">{{ data.comment or '' }}</textarea>
+    {% if errors.comment %}<p class="error">{{ errors.comment }}</p>{% endif %}
+
+    <fieldset class="rating-input">
+      <legend>Calificación <span class="optional">(opcional)</span></legend>
+      <label><input type="radio" name="rating" value="" {% if not data.rating %}checked{% endif %}> Sin calificar</label>
+      {% for n in range(1, 6) %}
+        <label><input type="radio" name="rating" value="{{ n }}" {% if data.rating == n|string %}checked{% endif %}> {{ n }} ★</label>
+      {% endfor %}
+    </fieldset>
+    {% if errors.rating %}<p class="error">{{ errors.rating }}</p>{% endif %}
+
+    <div class="actions">
+      <span class="meta small">Tu comentario se analizará con IA al publicarlo.</span>
+      <button class="btn btn-primary" type="submit">Publicar comentario</button>
+    </div>
+  </form>
+
+  {% if product.comments %}
+    <ul class="comment-list">
+      {% for c in product.comments %}
+        {% set a = c.analysis %}
+        <li class="comment panel" id="c-{{ c.id }}">
+          <div class="comment-head">
+            <strong>{{ c.customer_name }}</strong>
+            {% if c.rating %}<span class="stars" title="{{ c.rating }}/5">{{ c.rating|stars }}</span>{% endif %}
+            <span class="meta small">{{ c.created_at|fecha }}</span>
+            <span class="badge badge-{{ a.sentimiento }}">{{ emoji[a.sentimiento] }} {{ a.sentimiento }}</span>
+          </div>
+          <p class="comment-text">{{ c.comment }}</p>
+
+          {% if a.sentimiento == 'pendiente' %}
+            <div class="analysis analysis-pending">
+              <span>⚠️ {{ a.error or 'Análisis pendiente.' }}</span>
+              <form method="post" action="/comentarios/{{ c.id }}/reanalizar">
+                <button class="btn btn-small" type="submit">Reintentar análisis</button>
+              </form>
+            </div>
+          {% else %}
+            <div class="analysis">
+              {% if a.puntos_fuertes %}
+                <div class="chips"><span class="chips-label">Puntos fuertes:</span>
+                  {% for p in a.puntos_fuertes %}<span class="chip chip-good">{{ p }}</span>{% endfor %}
+                </div>
+              {% endif %}
+              {% if a.fallos %}
+                <div class="chips"><span class="chips-label">Fallos:</span>
+                  {% for f in a.fallos %}<span class="chip chip-bad">{{ f }}</span>{% endfor %}
+                </div>
+              {% endif %}
+              {% if not a.puntos_fuertes and not a.fallos %}
+                <span class="meta small">La IA no detectó puntos fuertes ni fallos concretos.</span>
+              {% endif %}
+              {% if a.confianza is not none %}
+                <span class="meta small confidence">Confianza: {{ (a.confianza * 100)|round|int }}% · {{ a.model }}</span>
+              {% endif %}
+            </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Todavía no hay comentarios. ¡Sé el primero en opinar!</p>
+  {% endif %}
+</section>
+{% endblock %}

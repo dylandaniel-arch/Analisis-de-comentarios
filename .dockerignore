@@ -1,0 +1,28 @@
+# Secretos: la clave se pasa en tiempo de ejecución, nunca en la imagen
+.env
+.env.*
+
+# Entornos y cachés
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Control de versiones y editores
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Base de datos local
+data/
+*.db
+*.sqlite3
+
+# No necesarios en la imagen
+tests/
+requirements-dev.txt
+docker-compose.yml
+Dockerfile
+README.md

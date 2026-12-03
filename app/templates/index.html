@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Productos{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Productos</h1>
+  <span class="meta">{{ products|length }} producto{{ '' if products|length == 1 else 's' }}</span>
+</div>
+
+{% if products %}
+  <div class="grid">
+    {% for p in products %}
+      <a class="card" href="/productos/{{ p.id }}">
+        <div class="card-img">
+          {% if p.image_url %}
+            <img src="{{ p.image_url }}" alt="{{ p.name }}" loading="lazy" referrerpolicy="no-referrer">
+          {% else %}
+            <span class="placeholder">Sin imagen</span>
+          {% endif %}
+        </div>
+        <div class="card-body">
+          <h2>{{ p.name }}</h2>
+          <p class="price">{{ p.price|money }}</p>
+          <p class="meta">
+            {% if p.average_rating is not none %}
+              <span class="stars">{{ p.average_rating|stars }}</span> {{ '%.1f'|format(p.average_rating) }} ·
+            {% endif %}
+            {{ p.comment_count }} opini{{ 'ón' if p.comment_count == 1 else 'ones' }}
+          </p>
+          {% if p.comment_count %}
+            <div class="mini-counts">
+              <span class="badge badge-positivo">😊 {{ p.sentiment_counts.positivo }}</span>
+              <span class="badge badge-neutro">😐 {{ p.sentiment_counts.neutro }}</span>
+              <span class="badge badge-negativo">😞 {{ p.sentiment_counts.negativo }}</span>
+              {% if p.sentiment_counts.pendiente %}
+                <span class="badge badge-pendiente">⏳ {{ p.sentiment_counts.pendiente }}</span>
+              {% endif %}
+            </div>
+          {% endif %}
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty panel">
+    <p>Aún no hay productos.</p>
+    <a class="btn btn-primary" href="/productos/nuevo">Sube el primero</a>
+  </div>
+{% endif %}
+{% endblock %}

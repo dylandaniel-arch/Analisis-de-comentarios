@@ -1,0 +1,14 @@
+services:
+  web:
+    build: .
+    image: ecommerce-ia
+    container_name: ecommerce-ia
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - db-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  db-data:
