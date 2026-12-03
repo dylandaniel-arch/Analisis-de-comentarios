@@ -180,6 +180,7 @@ body.admin { background: #eef1f6; }
 .status { font-size: .8rem; font-weight: 600; padding: .25rem .65rem; border-radius: 999px; }
 .status-ok { background: var(--pos-bg); color: var(--pos-text); }
 .status-warn { background: var(--pen-bg); color: var(--pen-text); }
+.status-live { background: #e0ecff; color: #1d4ed8; }
 
 .page-head { justify-content: space-between; margin-bottom: 1rem; }
 .page-head h1 { margin: 0; }

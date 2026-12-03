@@ -119,7 +119,11 @@
           </div>
           <p class="comment-text">{{ c.comment }}</p>
 
-          {% if a.sentimiento == 'pendiente' %}
+          {% if a.sentimiento == 'pendiente' and c.id in en_analisis %}
+            <div class="analysis analysis-pending">
+              <span>⏳ La IA está analizando esta opinión… el resultado aparecerá solo.</span>
+            </div>
+          {% elif a.sentimiento == 'pendiente' %}
             <div class="analysis analysis-pending">
               <span>⚠️ {{ a.error or 'Análisis pendiente.' }}</span>
               <form method="post" action="/admin/comentarios/{{ c.id }}/reanalizar">

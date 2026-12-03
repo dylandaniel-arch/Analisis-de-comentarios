@@ -7,13 +7,15 @@ Aplicación web en Python que simula una tienda online con **dos partes separada
 | **Tienda** | <http://localhost:8000> | Clientes (público) | Ver el catálogo y la ficha de cada producto, leer opiniones y **publicar la suya** (nombre, comentario y calificación opcional de 1 a 5). |
 | **Panel de administración** | <http://localhost:8000/admin> | Administrador (usuario y contraseña) | **Subir productos**, ver el **análisis con IA** de cada opinión, el **resumen agregado** por producto y de toda la tienda, reintentar análisis pendientes y eliminar productos u opiniones. |
 
-Cada opinión se **analiza con IA al guardarse**:
+Cada opinión se **analiza con IA** justo después de guardarse:
 
 - sentimiento: `positivo`, `negativo` o `neutro`;
 - **puntos fuertes** mencionados;
 - **fallos / puntos débiles** mencionados.
 
-El panel muestra por cada producto el **conteo de positivas, negativas y neutras** y los **puntos fuertes y fallos más repetidos**. El cliente solo ve las opiniones y las estrellas; el análisis es información interna del administrador.
+En la tienda el análisis va **en segundo plano**: la opinión se guarda y el cliente ve «Gracias por tu opinión» al instante, sin esperar a la IA (que puede tardar varios segundos o más si está saturada). Mientras tanto el panel la muestra como «La IA está analizando esta opinión…».
+
+El panel muestra por cada producto el **conteo de positivas, negativas y neutras** y los **puntos fuertes y fallos más repetidos**. Se **actualiza solo**: cada 4 segundos pregunta al servidor (`/admin/estado`) si hay cambios y, si llega una opinión nueva o termina un análisis, se recarga sin que el administrador pulse nada. El cliente solo ve las opiniones y las estrellas; el análisis es información interna del administrador.
 
 Si la IA no está disponible (no hay clave, la API falla, está saturada o devuelve un JSON inválido), la opinión **se guarda igual** con sentimiento `pendiente`. El panel muestra el motivo y permite **reintentar el análisis**.
 
@@ -113,7 +115,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-Los tests **no** llaman a ninguna IA real: simulan las respuestas de Gemini y Groq para comprobar el parseo, la validación, los errores, el modelo de respaldo, el resumen agregado, el acceso al panel y que el cliente no vea el análisis.
+Los tests **no** llaman a ninguna IA real: simulan las respuestas de Gemini y Groq para comprobar el parseo, la validación, los errores, el modelo de respaldo, el resumen agregado, el acceso al panel, que el cliente no vea el análisis, que la opinión se guarde aunque el análisis en segundo plano falle y que el panel detecte los cambios para actualizarse solo.
 
 ---
 
@@ -165,7 +167,7 @@ La imagen usa `python:3.11-slim`, se ejecuta con un usuario **no root** e incluy
 | POST | `/api/products` | **Admin** | Crear producto |
 | GET  | `/api/products` | Público | Listar productos (con conteo de sentimientos) |
 | GET  | `/api/products/{id}` | Público | Detalle con comentarios y resumen agregado |
-| POST | `/api/products/{id}/comments` | Público | Crear comentario (se analiza con IA al guardarse) |
+| POST | `/api/products/{id}/comments` | Público | Crear comentario (espera el análisis de IA y lo devuelve en la respuesta) |
 | GET  | `/api/products/{id}/comments` | Público | Listar comentarios con su análisis |
 | POST | `/api/comments/{id}/reanalyze` | **Admin** | Volver a analizar un comentario |
 | POST | `/api/analyze` | Público | Analizar un texto suelto (para probar la IA) |

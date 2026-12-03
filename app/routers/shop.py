@@ -1,6 +1,6 @@
 """Tienda: lo que ve el cliente (catálogo, ficha de producto y opiniones)."""
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -48,9 +48,10 @@ def product_page(request: Request, product_id: int, db: Session = Depends(get_db
 
 
 @router.post("/productos/{product_id}/comentarios", response_class=HTMLResponse)
-async def create_comment(
+def create_comment(
     request: Request,
     product_id: int,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     customer_name: str = Form(""),
     comment: str = Form(""),
@@ -63,6 +64,9 @@ async def create_comment(
     except ValidationError as exc:
         return _render_product(request, product, data=data, errors=form_errors(exc, COMMENT_ERRORS), status_code=422)
 
-    # Se guarda y se analiza con IA; el cliente no ve el análisis (solo el administrador).
-    await catalog.add_comment(db, product, payload)
+    # Se guarda al instante y la IA lo analiza en segundo plano, después de responder:
+    # el cliente no espera a Gemini (además, el análisis solo lo ve el administrador).
+    comment = catalog.save_comment(db, product, payload)
+    catalog.EN_ANALISIS.add(comment.id)
+    background_tasks.add_task(catalog.analyze_in_background, comment.id)
     return RedirectResponse(url=f"/productos/{product.id}?gracias=1#opiniones", status_code=303)

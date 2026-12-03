@@ -29,18 +29,49 @@
       {% if not admin_protegido() %}
         <span class="status status-warn">● Panel sin contraseña: define ADMIN_PASSWORD en .env</span>
       {% endif %}
+      {% if estado_url %}
+        <span class="status status-live" title="La página se recarga sola cuando llega una opinión nueva o termina un análisis">⟳ Actualización automática</span>
+      {% endif %}
     </div>
 
     {% if notice %}
       <div class="flash flash-{{ notice[0] }}">{{ notice[1] }}</div>
     {% endif %}
     {% if analizando %}
-      <div class="flash flash-info">⏳ Hay un análisis de opiniones pendientes en curso. Recarga la página para ver el progreso.</div>
+      <div class="flash flash-info">⏳ Hay un análisis de opiniones pendientes en curso. Los resultados aparecerán solos.</div>
     {% endif %}
 
     {% block content %}{% endblock %}
   </main>
 
   <footer class="container footer">Panel de administración · análisis de opiniones con IA</footer>
+
+  {% if estado_url %}
+  <script>
+    // Actualización automática: cada pocos segundos se pregunta al servidor si los datos cambiaron
+    // (opinión nueva, análisis terminado, borrado). Si cambiaron, se recarga la página.
+    (() => {
+      const url = {{ estado_url|tojson }};
+      const versionActual = {{ version|tojson }};
+      const INTERVALO_MS = 4000;
+
+      async function revisar() {
+        if (document.hidden) return;
+        try {
+          const r = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+          if (!r.ok) return;
+          const { version } = await r.json();
+          if (version === versionActual) return;
+          // Se quitan los avisos de la URL (?aviso=...) para no repetirlos tras recargar.
+          if (location.search) location.replace(location.pathname + location.hash);
+          else location.reload();
+        } catch (e) { /* sin conexión: se vuelve a intentar en el siguiente ciclo */ }
+      }
+
+      setInterval(revisar, INTERVALO_MS);
+      document.addEventListener("visibilitychange", revisar);
+    })();
+  </script>
+  {% endif %}
 </body>
 </html>

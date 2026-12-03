@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -24,8 +24,8 @@ NOTICES = {
     "producto-creado": ("success", "Producto publicado. Ya aparece en la tienda."),
     "producto-eliminado": ("success", "Producto eliminado junto con sus opiniones."),
     "comentario-eliminado": ("success", "Opinión eliminada."),
-    "analizando": ("info", "Analizando las opiniones pendientes en segundo plano. Recarga la página en un minuto para ver los resultados."),
-    "ya-analizando": ("info", "Ya hay un análisis en curso. Recarga la página en unos segundos."),
+    "analizando": ("info", "Analizando las opiniones pendientes en segundo plano. Los resultados aparecerán solos en esta página."),
+    "ya-analizando": ("info", "Ya hay un análisis en curso. Los resultados aparecerán solos en esta página."),
     "sin-pendientes": ("success", "No hay opiniones pendientes de análisis."),
     "ia-no-configurada": ("warning", "La IA no está configurada: revisa las variables del archivo .env."),
 }
@@ -46,6 +46,8 @@ async def _reanalyze_pending_job() -> None:
         try:
             with SessionLocal() as db:
                 for comment in catalog.pending_comments(db):
+                    if comment.id in catalog.EN_ANALISIS:
+                        continue  # ya lo está analizando la tarea de la tienda
                     await catalog.reanalyze_comment(db, comment)
                     await asyncio.sleep(PAUSA_IA_SEGUNDOS)
         except Exception:  # noqa: BLE001
@@ -63,6 +65,19 @@ def _get_product_or_404(db: Session, product_id: int) -> models.Product:
     return product
 
 
+def _version(db: Session, product_id: int | None = None) -> str:
+    return f"{catalog.data_version(db, product_id)}:{int(reanalysis_running())}"
+
+
+# --------------------------------------------------------------------------- #
+# Actualización automática
+# --------------------------------------------------------------------------- #
+@router.get("/estado")
+def estado(db: Session = Depends(get_db), producto: int | None = None):
+    """Versión actual de los datos; las páginas del panel la consultan y se recargan solas si cambia."""
+    return JSONResponse({"version": _version(db, producto)}, headers={"Cache-Control": "no-store"})
+
+
 # --------------------------------------------------------------------------- #
 # Dashboard
 # --------------------------------------------------------------------------- #
@@ -77,6 +92,8 @@ def dashboard(request: Request, db: Session = Depends(get_db), aviso: str | None
             "overview": catalog.store_overview(products),
             "notice": _notice(aviso),
             "analizando": reanalysis_running(),
+            "estado_url": "/admin/estado",
+            "version": _version(db),
         },
     )
 
@@ -157,6 +174,9 @@ def product_analysis(
             "product": catalog.product_detail(product),
             "notice": notice,
             "analizando": reanalysis_running(),
+            "en_analisis": catalog.EN_ANALISIS,
+            "estado_url": f"/admin/estado?producto={product.id}",
+            "version": _version(db, product.id),
         },
     )
 

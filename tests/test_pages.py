@@ -1,8 +1,11 @@
 """Páginas HTML: tienda (cliente) y panel de administración."""
 
+import asyncio
+
 from app import ai_service
 from app.ai_service import AnalysisOutcome
 from app.schemas import AnalysisResult
+from app.services import catalog
 from tests.conftest import ADMIN
 
 
@@ -110,6 +113,64 @@ def test_admin_elimina_comentario_y_producto(client):
     r = client.post(f"/admin/productos/{pid}/eliminar", auth=ADMIN)
     assert r.status_code == 200 and "Producto eliminado" in r.text
     assert client.get(f"/api/products/{pid}").status_code == 404
+
+
+def test_opinion_se_guarda_antes_del_analisis(client, monkeypatch):
+    """La tienda responde sin esperar a la IA: el análisis va en segundo plano y,
+    aunque falle de forma inesperada, la opinión queda guardada como «pendiente»."""
+    pid = crear_producto_admin(client)
+
+    async def ia_rota(texto, producto=None, calificacion=None):
+        raise RuntimeError("fallo inesperado")
+
+    monkeypatch.setattr(ai_service, "procesar_con_ia", ia_rota)
+    r = client.post(
+        f"/productos/{pid}/comentarios", data={"customer_name": "Ana", "comment": "Bonita"}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert r.headers["location"] == f"/productos/{pid}?gracias=1#opiniones"
+    comentarios = client.get(f"/api/products/{pid}/comments").json()
+    assert len(comentarios) == 1
+    assert comentarios[0]["analysis"]["sentimiento"] == "pendiente"
+    assert catalog.EN_ANALISIS == set()  # la tarea terminó y liberó el comentario
+
+
+def test_opinion_borrada_mientras_se_analiza(client, monkeypatch):
+    """Si el administrador borra la opinión antes de que la IA termine, la tarea no falla."""
+    pid = crear_producto_admin(client)
+    client.post(f"/productos/{pid}/comentarios", data={"customer_name": "Ana", "comment": "Spam"})
+    cid = client.get(f"/api/products/{pid}/comments").json()[0]["id"]
+
+    async def ia_que_borra(texto, producto=None, calificacion=None):
+        client.post(f"/admin/comentarios/{cid}/eliminar", auth=ADMIN)  # se borra a mitad del análisis
+        return AnalysisOutcome(AnalysisResult(sentimiento="negativo", puntos_fuertes=[], fallos=[], confianza=0.9), None, "m")
+
+    monkeypatch.setattr(ai_service, "procesar_con_ia", ia_que_borra)
+    asyncio.run(catalog.analyze_in_background(cid))
+    assert client.get(f"/api/products/{pid}/comments").json() == []
+    assert catalog.EN_ANALISIS == set()
+
+
+def test_panel_se_actualiza_solo(client, monkeypatch):
+    pid = crear_producto_admin(client)
+    assert client.get("/admin/estado").status_code == 401
+
+    r = client.get("/admin", auth=ADMIN)
+    assert "Actualización automática" in r.text and '"/admin/estado"' in r.text
+    r = client.get(f"/admin/productos/{pid}", auth=ADMIN)
+    assert f"/admin/estado?producto={pid}" in r.text
+
+    antes = client.get("/admin/estado", auth=ADMIN).json()["version"]
+    antes_producto = client.get(f"/admin/estado?producto={pid}", auth=ADMIN).json()["version"]
+    assert client.get("/admin/estado", auth=ADMIN).json()["version"] == antes  # sin cambios, misma versión
+
+    monkeypatch.setattr(
+        ai_service, "procesar_con_ia", fake_ia(sentimiento="neutro", puntos_fuertes=[], fallos=[], confianza=0.5)
+    )
+    client.post(f"/productos/{pid}/comentarios", data={"customer_name": "Ana", "comment": "Normal"})
+
+    assert client.get("/admin/estado", auth=ADMIN).json()["version"] != antes
+    assert client.get(f"/admin/estado?producto={pid}", auth=ADMIN).json()["version"] != antes_producto
 
 
 def test_admin_reanaliza_pendientes(client, monkeypatch):

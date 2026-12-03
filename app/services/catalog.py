@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 import unicodedata
 from collections import Counter
 from datetime import datetime
 from typing import Iterable
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.exc import StaleDataError
 
 from app import models, schemas
+from app.database import SessionLocal
 from app.models import SENTIMIENTO_PENDIENTE
 from app import ai_service
+
+logger = logging.getLogger(__name__)
 
 TOP_N = 5
 
@@ -58,11 +63,8 @@ def get_comment(db: Session, comment_id: int) -> models.Comment | None:
     return db.get(models.Comment, comment_id)
 
 
-async def add_comment(db: Session, product: models.Product, data: schemas.CommentCreate) -> models.Comment:
-    """Guarda el comentario y después lo analiza con IA.
-
-    Se guarda primero para que el comentario nunca se pierda aunque el análisis falle.
-    """
+def save_comment(db: Session, product: models.Product, data: schemas.CommentCreate) -> models.Comment:
+    """Guarda el comentario como «pendiente», todavía sin análisis de IA."""
     comment = models.Comment(
         product_id=product.id,
         customer_name=data.customer_name,
@@ -74,10 +76,42 @@ async def add_comment(db: Session, product: models.Product, data: schemas.Commen
     )
     db.add(comment)
     db.commit()
+    return comment
 
+
+async def add_comment(db: Session, product: models.Product, data: schemas.CommentCreate) -> models.Comment:
+    """Guarda el comentario y espera su análisis con IA (lo usa la API REST, que devuelve el análisis).
+
+    Se guarda primero para que el comentario nunca se pierda aunque el análisis falle.
+    """
+    comment = save_comment(db, product, data)
     await _apply_analysis(comment, product.name)
     db.commit()
     return comment
+
+
+# Comentarios que la IA está analizando ahora mismo en segundo plano (ids).
+EN_ANALISIS: set[int] = set()
+
+
+async def analyze_in_background(comment_id: int) -> None:
+    """Analiza un comentario ya guardado, después de responder al cliente.
+
+    Usa su propia sesión de base de datos porque la de la petición ya se cerró.
+    """
+    EN_ANALISIS.add(comment_id)
+    try:
+        with SessionLocal() as db:
+            comment = db.get(models.Comment, comment_id)
+            if comment is not None:
+                await reanalyze_comment(db, comment)
+    except StaleDataError:
+        # El administrador borró la opinión mientras la IA la analizaba: no hay nada que guardar.
+        logger.info("El comentario %s se eliminó mientras se analizaba", comment_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("Error analizando el comentario %s en segundo plano", comment_id)
+    finally:
+        EN_ANALISIS.discard(comment_id)
 
 
 def pending_comments(db: Session) -> list[models.Comment]:
@@ -166,6 +200,25 @@ def build_summary(comments: list[models.Comment]) -> schemas.ProductSummary:
         top_strengths=_top(c.strengths for c in cronologico),
         top_weaknesses=_top(c.weaknesses for c in cronologico),
     )
+
+
+def data_version(db: Session, product_id: int | None = None) -> str:
+    """Huella de los datos: cambia cuando llega, se analiza o se borra una opinión (o un producto).
+
+    El panel la consulta cada pocos segundos para actualizarse solo.
+    """
+    pendiente = case((models.Comment.sentiment == SENTIMIENTO_PENDIENTE, 1), else_=0)
+    stmt = select(
+        func.count(models.Comment.id),
+        func.max(models.Comment.id),
+        func.max(models.Comment.analyzed_at),
+        func.sum(pendiente),
+    )
+    if product_id is not None:
+        stmt = stmt.where(models.Comment.product_id == product_id)
+    total, ultimo_id, ultimo_analisis, pendientes = db.execute(stmt).one()
+    productos = db.scalar(select(func.count(models.Product.id)))
+    return f"{productos}:{total}:{ultimo_id}:{ultimo_analisis}:{pendientes or 0}"
 
 
 def store_overview(products: list[models.Product]) -> dict:
