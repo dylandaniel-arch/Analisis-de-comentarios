@@ -2,16 +2,14 @@
 
 from pydantic import ValidationError
 
-PRODUCT_ERRORS = {
-    "name": "El nombre es obligatorio (máximo 120 caracteres).",
-    "description": "La descripción es obligatoria (máximo 5000 caracteres).",
-    "price": "Introduce un precio válido mayor o igual a 0.",
-    "image_url": "La URL de la imagen debe empezar por http:// o https://.",
+TEMA_ERRORS = {
+    "titulo": "El título es obligatorio (entre 3 y 150 caracteres).",
+    "seccion": "La sección es obligatoria (máximo 40 caracteres).",
+    "descripcion": "La descripción es obligatoria (máximo 2000 caracteres).",
 }
-COMMENT_ERRORS = {
-    "customer_name": "Tu nombre es obligatorio (máximo 80 caracteres).",
-    "comment": "El comentario es obligatorio (máximo 2000 caracteres).",
-    "rating": "La calificación debe estar entre 1 y 5.",
+MENSAJE_ERRORS = {
+    "autor": "Tu nombre es obligatorio (máximo 60 caracteres).",
+    "texto": "El mensaje es obligatorio (máximo 2000 caracteres).",
 }
 
 

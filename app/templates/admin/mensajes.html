@@ -1,0 +1,40 @@
+{% extends "admin/base.html" %}
+{% block title %}Mensajes{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Cola de moderación</h1>
+  {% if conteo.en_revision %}
+    <form method="post" action="/admin/moderar-pendientes">
+      <input type="hidden" name="volver" value="{{ volver }}">
+      <button class="btn btn-primary" type="submit">Moderar con IA los {{ conteo.en_revision }} en revisión</button>
+    </form>
+  {% endif %}
+</div>
+
+<nav class="tabs" aria-label="Filtrar por estado">
+  {% for key, label in filtros_estado %}
+    {% set n = conteo[key] if key else (conteo.publicado + conteo.bloqueado + conteo.en_revision) %}
+    <a class="tab{% if key == estado %} tab-active{% endif %}" href="/admin/mensajes{% if key %}?estado={{ key }}{% endif %}">{{ label }} <span class="tab-count">{{ n }}</span></a>
+  {% endfor %}
+</nav>
+
+{% if estado == 'bloqueado' %}
+  <nav class="tabs tabs-small" aria-label="Filtrar por categoría">
+    <a class="tab{% if not categoria %} tab-active{% endif %}" href="/admin/mensajes?estado=bloqueado">Todas las categorías</a>
+    {% for key, label in CATEGORIAS.items() %}
+      <a class="tab{% if key == categoria %} tab-active{% endif %}" href="/admin/mensajes?estado=bloqueado&categoria={{ key }}">{{ CATEGORIAS_ICONO[key] }} {{ label }}</a>
+    {% endfor %}
+  </nav>
+{% endif %}
+
+{% if mensajes %}
+  <ul class="mod-list">
+    {% for m in mensajes %}
+      {% set titulo_tema = titulos.get(m.tema_id) %}
+      {% include "admin/_mensaje.html" %}
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="panel empty">No hay mensajes con este filtro.</p>
+{% endif %}
+{% endblock %}

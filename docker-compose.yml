@@ -1,8 +1,8 @@
 services:
   web:
     build: .
-    image: ecommerce-ia
-    container_name: ecommerce-ia
+    image: moderador-ia
+    container_name: moderador-ia
     env_file: .env
     ports:
       - "8000:8000"

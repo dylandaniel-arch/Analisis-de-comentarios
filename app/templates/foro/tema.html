@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ tema.titulo }}{% endblock %}
+{% block content %}
+<a class="back" href="/">← Volver a los temas</a>
+
+<section class="panel thread-head">
+  <span class="section-tag">{{ tema.seccion }}</span>
+  <h1>{{ tema.titulo }}</h1>
+  <p class="description">{{ tema.descripcion }}</p>
+  <p class="meta small">Creado el {{ tema.created_at|fecha }} · {{ tema.mensajes_publicados }} respuesta{{ '' if tema.mensajes_publicados == 1 else 's' }}</p>
+</section>
+
+<section class="thread">
+  {% if tema.mensajes %}
+    <ul class="post-list">
+      {% for m in tema.mensajes %}
+        <li class="post panel{% if m.id == publicado_id %} post-new{% endif %}" id="m-{{ m.id }}">
+          <span class="avatar" aria-hidden="true">{{ m.autor|inicial }}</span>
+          <div class="post-body">
+            <div class="post-head">
+              <strong>{{ m.autor }}</strong>
+              <span class="meta small">{{ m.created_at|fecha }}</span>
+              {% if m.id == publicado_id %}<span class="badge badge-publicado">✅ Tu mensaje</span>{% endif %}
+            </div>
+            <p class="post-text">{{ m.texto }}</p>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Todavía no hay respuestas. ¡Escribe la primera!</p>
+  {% endif %}
+</section>
+
+<section id="responder" class="reply">
+  <h2>Responder</h2>
+
+  {% if publicado_id %}
+    <div class="flash flash-success">✅ Tu mensaje pasó la moderación y ya está publicado.</div>
+  {% endif %}
+
+  {% if resultado and resultado.moderacion.estado == 'bloqueado' %}
+    {% set mod = resultado.moderacion %}
+    <div class="verdict verdict-bloqueado" role="alert">
+      <h3>🚫 Tu mensaje no se publicó</h3>
+      <p>{{ mod.motivo }}</p>
+      <div class="chips">
+        <span class="chips-label">Motivo del bloqueo:</span>
+        {% for c in mod.categorias %}<span class="chip chip-{{ c }}">{{ CATEGORIAS_ICONO[c] }} {{ CATEGORIAS[c] }}</span>{% endfor %}
+      </div>
+      <p class="meta small">Puedes corregir el mensaje y volver a enviarlo. Normas: sin insultos ni ataques, sin spam y sin publicidad.</p>
+    </div>
+  {% elif resultado and resultado.moderacion.estado == 'en_revision' %}
+    <div class="verdict verdict-en_revision" role="status">
+      <h3>⏳ Tu mensaje quedó en revisión</h3>
+      <p>El moderador automático no está disponible en este momento, así que tu mensaje no se publicó todavía.
+        Se revisará y, si cumple las normas, aparecerá en el foro.</p>
+    </div>
+  {% endif %}
+
+  <form method="post" action="/temas/{{ tema.id }}/mensajes#responder" class="form panel" novalidate data-moderar>
+    <label for="autor">Tu nombre *</label>
+    <input id="autor" name="autor" maxlength="60" value="{{ data.autor or '' }}" required>
+    {% if errors.autor %}<p class="error">{{ errors.autor }}</p>{% endif %}
+
+    <label for="texto">Mensaje *</label>
+    <textarea id="texto" name="texto" rows="5" maxlength="2000" required
+              placeholder="Escribe tu respuesta…">{{ data.texto or '' }}</textarea>
+    {% if errors.texto %}<p class="error">{{ errors.texto }}</p>{% endif %}
+
+    <div class="actions">
+      <span class="meta small">🛡️ La IA revisará tu mensaje antes de publicarlo.</span>
+      <button class="btn btn-primary" type="submit">Publicar mensaje</button>
+    </div>
+    <p class="checking" hidden>🔎 Revisando tu mensaje con IA… esto puede tardar unos segundos.</p>
+  </form>
+</section>
+
+<script>
+  // Mientras la IA revisa el mensaje: desactivar el botón y avisar al usuario.
+  document.querySelector("form[data-moderar]").addEventListener("submit", (e) => {
+    const form = e.currentTarget;
+    form.querySelector("button[type=submit]").disabled = true;
+    form.querySelector(".checking").hidden = false;
+  });
+</script>
+{% endblock %}

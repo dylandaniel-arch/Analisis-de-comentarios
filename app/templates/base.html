@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Tienda{% endblock %} · MiTienda</title>
+  <title>{% block title %}Foro{% endblock %} · TecnoJuegos</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
 </head>
-<body class="shop">
+<body class="foro">
   <header class="topbar">
     <div class="container topbar-inner">
-      <a class="brand" href="/">🛒 MiTienda</a>
+      <a class="brand" href="/">💬 TecnoJuegos <span class="brand-sub">Foro de tecnología y videojuegos</span></a>
       <nav>
-        <a href="/">Catálogo</a>
+        <a href="/">Temas</a>
+        <span class="mod-tag" title="Cada mensaje se revisa con IA antes de publicarse">🛡️ Moderado con IA</span>
       </nav>
     </div>
   </header>
@@ -21,9 +22,9 @@
   </main>
 
   <footer class="container footer">
-    © MiTienda · Simulador de e-commerce
+    © TecnoJuegos · Foro con moderación automática por IA
     <span class="footer-sep">·</span>
-    <a href="/admin">Acceso administración</a>
+    <a href="/admin">Acceso moderadores</a>
   </footer>
 </body>
 </html>

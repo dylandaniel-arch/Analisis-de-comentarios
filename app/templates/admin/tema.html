@@ -1,0 +1,48 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ tema.titulo }}{% endblock %}
+{% block content %}
+{% set e = resumen.estados %}
+<a class="back" href="/admin">← Volver al resumen</a>
+
+<section class="panel admin-topic">
+  <div>
+    <span class="section-tag">{{ tema.seccion }}</span>
+    <h1>{{ tema.titulo }}</h1>
+    <p class="description">{{ tema.descripcion }}</p>
+    <p class="meta small">Creado el {{ tema.created_at|fecha }} · <a href="/temas/{{ tema.id }}" target="_blank" rel="noopener">Ver en el foro ↗</a></p>
+  </div>
+  <form method="post" action="/admin/temas/{{ tema.id }}/eliminar"
+        onsubmit='return confirm({{ ("¿Eliminar el tema «" ~ tema.titulo ~ "» y todos sus mensajes?")|tojson }});'>
+    <button class="btn btn-danger" type="submit">Eliminar tema</button>
+  </form>
+</section>
+
+<div class="counts">
+  <div class="count count-publicado"><span class="count-num">{{ e.publicado }}</span><span class="count-label">✅ Publicados</span></div>
+  <div class="count count-bloqueado"><span class="count-num">{{ e.bloqueado }}</span><span class="count-label">🚫 Bloqueados</span></div>
+  <div class="count count-en_revision"><span class="count-num">{{ e.en_revision }}</span><span class="count-label">⏳ En revisión</span></div>
+</div>
+{% if e.en_revision %}
+  <div class="pending-row panel">
+    <span class="meta small">Hay mensajes que la IA no pudo moderar: no se publican hasta revisarlos.</span>
+    <form method="post" action="/admin/moderar-pendientes">
+      <input type="hidden" name="volver" value="{{ volver }}">
+      <button class="btn btn-small" type="submit">Moderar con IA</button>
+    </form>
+  </div>
+{% endif %}
+
+<section class="comments">
+  <h2>Todos los mensajes del tema ({{ resumen.total_mensajes }})</h2>
+  {% if mensajes %}
+    <ul class="mod-list">
+      {% for m in mensajes %}
+        {% set titulo_tema = none %}
+        {% include "admin/_mensaje.html" %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="panel empty">Este tema todavía no tiene mensajes.</p>
+  {% endif %}
+</section>
+{% endblock %}

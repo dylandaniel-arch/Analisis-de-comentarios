@@ -1,19 +1,19 @@
-"""Panel de administración: gestión de productos y análisis de opiniones con IA."""
+"""Panel del moderador: estadísticas, cola de moderación, temas y decisiones manuales."""
 
 import asyncio
 import logging
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app import models, schemas
+from app import ai_service, models, schemas
 from app.database import SessionLocal, get_db
-from app.forms import PRODUCT_ERRORS, form_errors
+from app.forms import TEMA_ERRORS, form_errors
 from app.security import require_admin
-from app import ai_service
-from app.services import catalog
+from app.services import foro
 from app.templating import templates
 
 logger = logging.getLogger(__name__)
@@ -21,191 +21,238 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[Depends(require_admin)])
 
 NOTICES = {
-    "producto-creado": ("success", "Producto publicado. Ya aparece en la tienda."),
-    "producto-eliminado": ("success", "Producto eliminado junto con sus opiniones."),
-    "comentario-eliminado": ("success", "Opinión eliminada."),
-    "analizando": ("info", "Analizando las opiniones pendientes en segundo plano. Los resultados aparecerán solos en esta página."),
-    "ya-analizando": ("info", "Ya hay un análisis en curso. Los resultados aparecerán solos en esta página."),
-    "sin-pendientes": ("success", "No hay opiniones pendientes de análisis."),
+    "tema-creado": ("success", "Tema creado. Ya aparece en el foro."),
+    "tema-eliminado": ("success", "Tema eliminado junto con sus mensajes."),
+    "aprobado": ("success", "Mensaje aprobado: ya está publicado en el foro."),
+    "bloqueado": ("success", "Mensaje bloqueado: ya no se ve en el foro."),
+    "eliminado": ("success", "Mensaje eliminado."),
+    "moderando": ("info", "Moderando con IA los mensajes en revisión. Los resultados aparecerán solos en esta página."),
+    "ya-moderando": ("info", "Ya hay una moderación en curso. Los resultados aparecerán solos en esta página."),
+    "sin-revision": ("success", "No hay mensajes en revisión."),
     "ia-no-configurada": ("warning", "La IA no está configurada: revisa las variables del archivo .env."),
+    "ia-publicado": ("success", "La IA volvió a moderar el mensaje y lo aprobó: está publicado."),
+    "ia-bloqueado": ("success", "La IA volvió a moderar el mensaje y lo bloqueó."),
+    "ia-en_revision": ("warning", "La IA no respondió: el mensaje sigue en revisión. Inténtalo de nuevo en unos minutos."),
 }
+FILTROS_ESTADO = [("", "Todos"), ("bloqueado", "Bloqueados"), ("en_revision", "En revisión"), ("publicado", "Publicados")]
 
 # Pausa entre llamadas para no superar el límite de peticiones por minuto.
 PAUSA_IA_SEGUNDOS = 1.0
-_reanalysis_lock = asyncio.Lock()
+_lock = asyncio.Lock()
 
 
-def reanalysis_running() -> bool:
-    return _reanalysis_lock.locked()
+def moderacion_en_curso() -> bool:
+    return _lock.locked()
 
 
-async def _reanalyze_pending_job() -> None:
-    if _reanalysis_lock.locked():
+async def _moderar_pendientes_job() -> None:
+    if _lock.locked():
         return
-    async with _reanalysis_lock:
+    async with _lock:
         try:
             with SessionLocal() as db:
-                for comment in catalog.pending_comments(db):
-                    if comment.id in catalog.EN_ANALISIS:
-                        continue  # ya lo está analizando la tarea de la tienda
-                    await catalog.reanalyze_comment(db, comment)
+                for mensaje in foro.mensajes_en_revision(db):
+                    await foro.remoderar(db, mensaje)
                     await asyncio.sleep(PAUSA_IA_SEGUNDOS)
         except Exception:  # noqa: BLE001
-            logger.exception("Error reanalizando comentarios pendientes")
+            logger.exception("Error moderando los mensajes en revisión")
 
 
 def _notice(aviso: str | None):
     return NOTICES.get(aviso or "")
 
 
-def _get_product_or_404(db: Session, product_id: int) -> models.Product:
-    product = catalog.get_product(db, product_id)
-    if product is None:
-        raise HTTPException(status_code=404, detail="Producto no encontrado")
-    return product
+def _volver(volver: str, aviso: str) -> RedirectResponse:
+    """Redirige a una página del panel (nunca fuera de /admin) con un aviso."""
+    destino = volver if volver.startswith("/admin") else "/admin"
+    ancla = ""
+    if "#" in destino:
+        destino, ancla = destino.split("#", 1)
+        ancla = "#" + ancla
+    sep = "&" if "?" in destino else "?"
+    return RedirectResponse(url=f"{destino}{sep}aviso={aviso}{ancla}", status_code=303)
 
 
-def _version(db: Session, product_id: int | None = None) -> str:
-    return f"{catalog.data_version(db, product_id)}:{int(reanalysis_running())}"
+def _version(db: Session, tema_id: int | None = None) -> str:
+    return f"{foro.version_datos(db, tema_id)}:{int(moderacion_en_curso())}"
+
+
+def _tema_or_404(db: Session, tema_id: int) -> models.Tema:
+    tema = foro.obtener_tema(db, tema_id)
+    if tema is None:
+        raise HTTPException(status_code=404, detail="Tema no encontrado")
+    return tema
+
+
+def _mensaje_or_404(db: Session, mensaje_id: int) -> models.Mensaje:
+    mensaje = foro.obtener_mensaje(db, mensaje_id)
+    if mensaje is None:
+        raise HTTPException(status_code=404, detail="Mensaje no encontrado")
+    return mensaje
+
+
+def _filas_temas(temas: list[models.Tema]) -> list[dict]:
+    return [{"tema": foro.tema_out(t), "conteo": foro.conteo_estados(t.mensajes)} for t in temas]
 
 
 # --------------------------------------------------------------------------- #
 # Actualización automática
 # --------------------------------------------------------------------------- #
 @router.get("/estado")
-def estado(db: Session = Depends(get_db), producto: int | None = None):
+def estado(db: Session = Depends(get_db), tema: int | None = None):
     """Versión actual de los datos; las páginas del panel la consultan y se recargan solas si cambia."""
-    return JSONResponse({"version": _version(db, producto)}, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"version": _version(db, tema)}, headers={"Cache-Control": "no-store"})
 
 
 # --------------------------------------------------------------------------- #
-# Dashboard
+# Resumen
 # --------------------------------------------------------------------------- #
 @router.get("", response_class=HTMLResponse)
-def dashboard(request: Request, db: Session = Depends(get_db), aviso: str | None = None):
-    products = catalog.list_products(db)
+def resumen(request: Request, db: Session = Depends(get_db), aviso: str | None = None):
+    temas = foro.listar_temas(db)
     return templates.TemplateResponse(
         request,
         "admin/dashboard.html",
         {
-            "products": [catalog.product_out(p) for p in products],
-            "overview": catalog.store_overview(products),
+            "resumen": foro.resumen_global(db),
+            "recientes": [foro.mensaje_out(m) for m in foro.listar_mensajes(db, models.BLOQUEADO)[:5]],
+            "titulos": {t.id: t.titulo for t in temas},
+            "filas": _filas_temas(temas),
             "notice": _notice(aviso),
-            "analizando": reanalysis_running(),
+            "moderando": moderacion_en_curso(),
             "estado_url": "/admin/estado",
             "version": _version(db),
         },
     )
 
 
-@router.post("/reanalizar-pendientes")
-def reanalyze_pending(background_tasks: BackgroundTasks, db: Session = Depends(get_db), volver: str = Form("/admin")):
-    destino = volver if volver.startswith("/admin") else "/admin"
-    sep = "&" if "?" in destino else "?"
+@router.post("/moderar-pendientes")
+def moderar_pendientes(background_tasks: BackgroundTasks, db: Session = Depends(get_db), volver: str = Form("/admin")):
     if not ai_service.is_configured():
         aviso = "ia-no-configurada"
-    elif reanalysis_running():
-        aviso = "ya-analizando"
-    elif not catalog.pending_comments(db):
-        aviso = "sin-pendientes"
+    elif moderacion_en_curso():
+        aviso = "ya-moderando"
+    elif not foro.mensajes_en_revision(db):
+        aviso = "sin-revision"
     else:
-        background_tasks.add_task(_reanalyze_pending_job)
-        aviso = "analizando"
-    return RedirectResponse(url=f"{destino}{sep}aviso={aviso}", status_code=303)
+        background_tasks.add_task(_moderar_pendientes_job)
+        aviso = "moderando"
+    return _volver(volver, aviso)
 
 
 # --------------------------------------------------------------------------- #
-# Productos
+# Cola de moderación
 # --------------------------------------------------------------------------- #
-@router.get("/productos/nuevo", response_class=HTMLResponse)
-def new_product_form(request: Request):
-    return templates.TemplateResponse(request, "admin/product_form.html", {"data": {}, "errors": {}})
-
-
-@router.post("/productos/nuevo", response_class=HTMLResponse)
-def create_product(
+@router.get("/mensajes", response_class=HTMLResponse)
+def cola(
     request: Request,
     db: Session = Depends(get_db),
-    name: str = Form(""),
-    description: str = Form(""),
-    price: str = Form(""),
-    image_url: str = Form(""),
-):
-    data = {"name": name, "description": description, "price": price, "image_url": image_url}
-    try:
-        payload = schemas.ProductCreate(
-            name=name,
-            description=description,
-            price=price.strip().replace(",", ".") or None,
-            image_url=image_url,
-        )
-    except ValidationError as exc:
-        return templates.TemplateResponse(
-            request,
-            "admin/product_form.html",
-            {"data": data, "errors": form_errors(exc, PRODUCT_ERRORS)},
-            status_code=422,
-        )
-    product = catalog.create_product(db, payload)
-    return RedirectResponse(url=f"/admin/productos/{product.id}?aviso=producto-creado", status_code=303)
-
-
-@router.get("/productos/{product_id}", response_class=HTMLResponse)
-def product_analysis(
-    request: Request,
-    product_id: int,
-    db: Session = Depends(get_db),
+    estado: str = "",
+    categoria: str = "",
     aviso: str | None = None,
-    reanalizado: int | None = None,
 ):
-    product = _get_product_or_404(db, product_id)
-    notice = _notice(aviso)
-    if reanalizado:
-        comment = next((c for c in product.comments if c.id == reanalizado), None)
-        if comment is not None:
-            if comment.sentiment == models.SENTIMIENTO_PENDIENTE:
-                notice = ("warning", f"El análisis sigue pendiente: {comment.analysis_error}")
-            else:
-                notice = ("success", f"Opinión de {comment.customer_name} analizada: {comment.sentiment}.")
+    estado = estado if estado in models.ESTADOS else ""
+    categoria = categoria if categoria in models.CATEGORIAS else ""
+    mensajes = foro.listar_mensajes(db, estado or None, categoria or None)
+    filtros = {k: v for k, v in (("estado", estado), ("categoria", categoria)) if v}
     return templates.TemplateResponse(
         request,
-        "admin/product.html",
+        "admin/mensajes.html",
         {
-            "product": catalog.product_detail(product),
-            "notice": notice,
-            "analizando": reanalysis_running(),
-            "en_analisis": catalog.EN_ANALISIS,
-            "estado_url": f"/admin/estado?producto={product.id}",
-            "version": _version(db, product.id),
+            "mensajes": [foro.mensaje_out(m) for m in mensajes],
+            "titulos": {m.tema_id: m.tema.titulo for m in mensajes},
+            "estado": estado,
+            "categoria": categoria,
+            "filtros_estado": FILTROS_ESTADO,
+            "conteo": foro.conteo_estados(foro.listar_mensajes(db)),
+            "volver": "/admin/mensajes" + (f"?{urlencode(filtros)}" if filtros else ""),
+            "notice": _notice(aviso),
+            "moderando": moderacion_en_curso(),
+            "estado_url": "/admin/estado",
+            "version": _version(db),
         },
     )
 
 
-@router.post("/productos/{product_id}/eliminar")
-def delete_product(product_id: int, db: Session = Depends(get_db)):
-    catalog.delete_product(db, _get_product_or_404(db, product_id))
-    return RedirectResponse(url="/admin?aviso=producto-eliminado", status_code=303)
+# --------------------------------------------------------------------------- #
+# Temas
+# --------------------------------------------------------------------------- #
+@router.get("/temas/nuevo", response_class=HTMLResponse)
+def nuevo_tema_form(request: Request):
+    return templates.TemplateResponse(request, "admin/tema_form.html", {"data": {}, "errors": {}})
 
 
-# --------------------------------------------------------------------------- #
-# Comentarios
-# --------------------------------------------------------------------------- #
-@router.post("/comentarios/{comment_id}/reanalizar")
-async def reanalyze_comment(comment_id: int, db: Session = Depends(get_db)):
-    comment = catalog.get_comment(db, comment_id)
-    if comment is None:
-        raise HTTPException(status_code=404, detail="Comentario no encontrado")
-    await catalog.reanalyze_comment(db, comment)
-    return RedirectResponse(
-        url=f"/admin/productos/{comment.product_id}?reanalizado={comment.id}#c-{comment.id}", status_code=303
+@router.post("/temas/nuevo", response_class=HTMLResponse)
+def crear_tema(
+    request: Request,
+    db: Session = Depends(get_db),
+    titulo: str = Form(""),
+    seccion: str = Form(""),
+    descripcion: str = Form(""),
+):
+    data = {"titulo": titulo, "seccion": seccion, "descripcion": descripcion}
+    try:
+        payload = schemas.TemaCreate(**data)
+    except ValidationError as exc:
+        return templates.TemplateResponse(
+            request, "admin/tema_form.html", {"data": data, "errors": form_errors(exc, TEMA_ERRORS)}, status_code=422
+        )
+    tema = foro.crear_tema(db, payload)
+    return RedirectResponse(url=f"/admin/temas/{tema.id}?aviso=tema-creado", status_code=303)
+
+
+@router.get("/temas/{tema_id}", response_class=HTMLResponse)
+def ver_tema(request: Request, tema_id: int, db: Session = Depends(get_db), aviso: str | None = None):
+    tema = _tema_or_404(db, tema_id)
+    return templates.TemplateResponse(
+        request,
+        "admin/tema.html",
+        {
+            "tema": foro.tema_out(tema),
+            "mensajes": [foro.mensaje_out(m) for m in reversed(tema.mensajes)],
+            "resumen": foro.resumen(tema.mensajes),
+            "volver": f"/admin/temas/{tema.id}",
+            "notice": _notice(aviso),
+            "moderando": moderacion_en_curso(),
+            "estado_url": f"/admin/estado?tema={tema.id}",
+            "version": _version(db, tema.id),
+        },
     )
 
 
-@router.post("/comentarios/{comment_id}/eliminar")
-def delete_comment(comment_id: int, db: Session = Depends(get_db)):
-    comment = catalog.get_comment(db, comment_id)
-    if comment is None:
-        raise HTTPException(status_code=404, detail="Comentario no encontrado")
-    product_id = comment.product_id
-    catalog.delete_comment(db, comment)
-    return RedirectResponse(url=f"/admin/productos/{product_id}?aviso=comentario-eliminado#opiniones", status_code=303)
+@router.post("/temas/{tema_id}/eliminar")
+def eliminar_tema(tema_id: int, db: Session = Depends(get_db)):
+    foro.eliminar_tema(db, _tema_or_404(db, tema_id))
+    return RedirectResponse(url="/admin?aviso=tema-eliminado", status_code=303)
+
+
+# --------------------------------------------------------------------------- #
+# Decisiones sobre un mensaje
+# --------------------------------------------------------------------------- #
+@router.post("/mensajes/{mensaje_id}/aprobar")
+def aprobar(mensaje_id: int, db: Session = Depends(get_db), volver: str = Form("/admin/mensajes")):
+    foro.aprobar(db, _mensaje_or_404(db, mensaje_id))
+    return _volver(volver, "aprobado")
+
+
+@router.post("/mensajes/{mensaje_id}/bloquear")
+def bloquear(
+    mensaje_id: int,
+    db: Session = Depends(get_db),
+    categoria: str = Form("spam"),
+    volver: str = Form("/admin/mensajes"),
+):
+    foro.bloquear(db, _mensaje_or_404(db, mensaje_id), categoria)
+    return _volver(volver, "bloqueado")
+
+
+@router.post("/mensajes/{mensaje_id}/remoderar")
+async def remoderar(mensaje_id: int, db: Session = Depends(get_db), volver: str = Form("/admin/mensajes")):
+    mensaje = await foro.remoderar(db, _mensaje_or_404(db, mensaje_id))
+    return _volver(f"{volver}#m-{mensaje.id}", f"ia-{mensaje.estado}")
+
+
+@router.post("/mensajes/{mensaje_id}/eliminar")
+def eliminar(mensaje_id: int, db: Session = Depends(get_db), volver: str = Form("/admin/mensajes")):
+    foro.eliminar_mensaje(db, _mensaje_or_404(db, mensaje_id))
+    return _volver(volver, "eliminado")

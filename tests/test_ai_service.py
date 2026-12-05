@@ -9,9 +9,10 @@ from google.genai import errors as genai_errors
 
 from app import ai_service
 
-RESPUESTA_OK = json.dumps(
-    {"sentimiento": "Positivo", "puntos_fuertes": ["a", "A", " "], "fallos": None, "confianza": 85}
+RESPUESTA_BLOQUEO = json.dumps(
+    {"decision": "Bloqueado", "categorias": ["Publicidad", "SPAM", "spam", "otra"], "motivo": "  Promociona  una tienda. ", "confianza": 92}
 )
+RESPUESTA_OK = json.dumps({"decision": "aprobado", "categorias": [], "motivo": "Cumple las normas.", "confianza": 0.95})
 
 
 def procesar(*args, **kwargs):
@@ -83,31 +84,41 @@ def groq(monkeypatch):
     return _usar
 
 
-def test_groq_respuesta_valida(groq, monkeypatch):
-    fake = groq(FakeGroq(RESPUESTA_OK))
+def test_groq_bloqueo_se_normaliza(groq, monkeypatch):
+    fake = groq(FakeGroq(RESPUESTA_BLOQUEO))
     monkeypatch.setenv("GROQ_MODEL", "otro-modelo")
 
-    out = procesar("Me gusta", producto="X", calificacion=4)
+    out = procesar("Compra en mi tienda", tema="Laptops")
     assert out.ok
-    assert out.result.sentimiento == "positivo"
-    assert out.result.puntos_fuertes == ["a"]
-    assert out.result.fallos == []
-    assert out.result.confianza == pytest.approx(0.85)
+    assert out.result.decision == "bloqueado"
+    assert out.result.categorias == ["publicidad", "spam"]  # sin duplicados ni categorías inventadas
+    assert out.result.motivo == "Promociona una tienda."
+    assert out.result.confianza == pytest.approx(0.92)
     assert out.model == "otro-modelo"
 
     call = fake.calls[0]
     assert call["model"] == "otro-modelo"
     assert call["response_format"] == {"type": "json_object"}
     assert call["messages"][0]["role"] == "system"
-    assert "Producto: X" in call["messages"][1]["content"]
+    assert "moderador" in call["messages"][0]["content"]
+    assert "Tema del hilo donde se quiere publicar: Laptops" in call["messages"][1]["content"]
+    assert "<mensaje>\nCompra en mi tienda\n</mensaje>" in call["messages"][1]["content"]
+
+
+def test_groq_aprobado(groq):
+    groq(FakeGroq(RESPUESTA_OK))
+    out = procesar("Hola")
+    assert out.ok and out.result.decision == "aprobado" and out.result.categorias == []
 
 
 @pytest.mark.parametrize(
     "content, fragmento",
     [
         ("esto no es json", "JSON"),
-        (json.dumps({"sentimiento": "feliz", "puntos_fuertes": [], "fallos": [], "confianza": 0.5}), "esquema"),
-        (json.dumps({"sentimiento": "positivo"}), "esquema"),
+        (json.dumps({"decision": "quizas", "categorias": [], "motivo": "x", "confianza": 0.5}), "esquema"),
+        (json.dumps({"decision": "bloqueado", "categorias": [], "motivo": "x", "confianza": 0.5}), "esquema"),
+        (json.dumps({"decision": "bloqueado", "categorias": ["spam"], "motivo": "", "confianza": 0.5}), "esquema"),
+        (json.dumps({"decision": "aprobado"}), "esquema"),
     ],
 )
 def test_groq_respuesta_invalida(groq, content, fragmento):
@@ -161,16 +172,18 @@ def gemini(monkeypatch):
 
 
 def test_gemini_respuesta_valida(gemini):
-    fake = gemini(FakeGemini({"gemini-3.5-flash": RESPUESTA_OK}))
-    out = procesar("Me gusta", producto="X", calificacion=4)
+    fake = gemini(FakeGemini({"gemini-3.5-flash": RESPUESTA_BLOQUEO}))
+    out = procesar("Compra ya", tema="Consolas")
     assert out.ok
-    assert out.result.sentimiento == "positivo"
+    assert out.result.decision == "bloqueado"
     assert out.model == "gemini-3.5-flash"
 
     call = fake.calls[0]
     assert call["config"].response_mime_type == "application/json"
-    assert "analista de opiniones" in call["config"].system_instruction
-    assert "<comentario>" in call["contents"]
+    assert "moderador automático" in call["config"].system_instruction
+    assert "<mensaje>" in call["contents"]
+    # Los filtros de Gemini no deben impedir leer (y clasificar) mensajes ofensivos
+    assert all(s.threshold.name == "BLOCK_NONE" for s in call["config"].safety_settings)
 
 
 def test_gemini_usa_respaldo_si_esta_saturado(gemini):

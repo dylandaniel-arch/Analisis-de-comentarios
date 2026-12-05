@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Temas{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Comunidad TecnoJuegos</h1>
+  <p class="meta">Habla de hardware, programación y videojuegos. Para mantener la comunidad sana, cada mensaje
+    pasa por un <strong>moderador automático con IA</strong> antes de publicarse: no se permiten insultos, spam ni publicidad.</p>
+</section>
+
+{% if temas %}
+  <ul class="topic-list">
+    {% for t in temas %}
+      <li>
+        <a class="topic panel" href="/temas/{{ t.id }}">
+          <div class="topic-main">
+            <span class="section-tag">{{ t.seccion }}</span>
+            <h2>{{ t.titulo }}</h2>
+            <p class="meta">{{ t.descripcion|truncate(140) }}</p>
+          </div>
+          <div class="topic-stats">
+            <span class="topic-count">{{ t.mensajes_publicados }}</span>
+            <span class="meta small">respuesta{{ '' if t.mensajes_publicados == 1 else 's' }}</span>
+            {% if t.ultimo_mensaje_at %}<span class="meta small">Última: {{ t.ultimo_mensaje_at|fecha }}</span>{% endif %}
+          </div>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="panel empty">
+    <p>Todavía no hay temas.</p>
+    <p class="meta">Los moderadores pueden crear temas desde el panel de moderación.</p>
+  </div>
+{% endif %}
+{% endblock %}

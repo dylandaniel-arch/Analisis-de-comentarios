@@ -1,0 +1,32 @@
+{% extends "admin/base.html" %}
+{% block title %}Nuevo tema{% endblock %}
+{% block content %}
+<a class="back" href="/admin">← Volver al resumen</a>
+<h1>Nuevo tema</h1>
+
+<form method="post" action="/admin/temas/nuevo" class="form panel" novalidate>
+  <label for="titulo">Título *</label>
+  <input id="titulo" name="titulo" maxlength="150" value="{{ data.titulo or '' }}" required
+         placeholder="¿Qué laptop me recomiendan para programar?">
+  {% if errors.titulo %}<p class="error">{{ errors.titulo }}</p>{% endif %}
+
+  <label for="seccion">Sección *</label>
+  <input id="seccion" name="seccion" maxlength="40" value="{{ data.seccion or '' }}" required list="secciones"
+         placeholder="Hardware, Videojuegos, Programación…">
+  <datalist id="secciones">
+    <option value="Hardware"><option value="Videojuegos"><option value="Programación">
+    <option value="Consolas"><option value="Soporte técnico"><option value="Comunidad">
+  </datalist>
+  {% if errors.seccion %}<p class="error">{{ errors.seccion }}</p>{% endif %}
+
+  <label for="descripcion">Descripción *</label>
+  <textarea id="descripcion" name="descripcion" rows="5" maxlength="2000" required
+            placeholder="¿De qué se va a hablar en este tema?">{{ data.descripcion or '' }}</textarea>
+  {% if errors.descripcion %}<p class="error">{{ errors.descripcion }}</p>{% endif %}
+
+  <div class="actions">
+    <a class="btn" href="/admin">Cancelar</a>
+    <button class="btn btn-primary" type="submit">Crear tema</button>
+  </div>
+</form>
+{% endblock %}

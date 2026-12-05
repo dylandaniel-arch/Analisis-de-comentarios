@@ -5,23 +5,17 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
-from app.security import admin_protegido
 from app import ai_service
+from app.models import CATEGORIAS
+from app.security import admin_protegido
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-
-def money(value: float) -> str:
-    return f"${value:,.2f}"
-
-
-def stars(value: float | None) -> str:
-    if value is None:
-        return ""
-    full = max(0, min(5, int(round(value))))
-    return "★" * full + "☆" * (5 - full)
+ESTADOS_TEXTO = {"publicado": "Publicado", "bloqueado": "Bloqueado", "en_revision": "En revisión"}
+ESTADOS_ICONO = {"publicado": "✅", "bloqueado": "🚫", "en_revision": "⏳"}
+CATEGORIAS_ICONO = {"lenguaje_ofensivo": "🤬", "spam": "📨", "publicidad": "📢"}
 
 
 def fecha(value: datetime | None) -> str:
@@ -32,9 +26,17 @@ def pct(part: int, total: int) -> float:
     return round(100 * part / total, 1) if total else 0.0
 
 
-templates.env.filters.update(money=money, stars=stars, fecha=fecha)
+def inicial(nombre: str) -> str:
+    return (nombre.strip()[:1] or "?").upper()
+
+
+templates.env.filters.update(fecha=fecha, inicial=inicial)
 templates.env.globals.update(
     pct=pct,
+    CATEGORIAS=CATEGORIAS,
+    CATEGORIAS_ICONO=CATEGORIAS_ICONO,
+    ESTADOS_TEXTO=ESTADOS_TEXTO,
+    ESTADOS_ICONO=ESTADOS_ICONO,
     ia_configurada=ai_service.is_configured,
     modelo_ia=ai_service.get_model,
     modelo_respaldo_ia=ai_service.get_fallback_model,

@@ -1,51 +1,64 @@
-"""Modelos de base de datos."""
+"""Modelos de base de datos: temas del foro y mensajes con su moderación."""
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
-SENTIMIENTO_PENDIENTE = "pendiente"
+# Estados de un mensaje
+PUBLICADO = "publicado"      # pasó la moderación y se ve en el foro
+BLOQUEADO = "bloqueado"      # la IA (o un moderador) lo bloqueó; no se publica
+EN_REVISION = "en_revision"  # la IA no respondió: queda retenido hasta revisarlo
+ESTADOS = (PUBLICADO, BLOQUEADO, EN_REVISION)
+
+# Categorías de bloqueo y su nombre para mostrar
+CATEGORIAS = {
+    "lenguaje_ofensivo": "Lenguaje ofensivo",
+    "spam": "Spam",
+    "publicidad": "Publicidad no deseada",
+}
 
 
-class Product(Base):
-    __tablename__ = "products"
+class Tema(Base):
+    """Un hilo de conversación del foro."""
+
+    __tablename__ = "temas"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(120))
-    description: Mapped[str] = mapped_column(Text)
-    price: Mapped[float] = mapped_column(Float)
-    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    titulo: Mapped[str] = mapped_column(String(150))
+    seccion: Mapped[str] = mapped_column(String(40))
+    descripcion: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
-    comments: Mapped[list["Comment"]] = relationship(
-        back_populates="product",
+    mensajes: Mapped[list["Mensaje"]] = relationship(
+        back_populates="tema",
         cascade="all, delete-orphan",
-        order_by="Comment.id.desc()",
+        order_by="Mensaje.id",
     )
 
 
-class Comment(Base):
-    __tablename__ = "comments"
+class Mensaje(Base):
+    """Mensaje escrito por un usuario. Solo se ve en el foro si su estado es «publicado»."""
+
+    __tablename__ = "mensajes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    product_id: Mapped[int] = mapped_column(
-        ForeignKey("products.id", ondelete="CASCADE"), index=True
-    )
-    customer_name: Mapped[str] = mapped_column(String(80))
-    text: Mapped[str] = mapped_column(Text)
-    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tema_id: Mapped[int] = mapped_column(ForeignKey("temas.id", ondelete="CASCADE"), index=True)
+    autor: Mapped[str] = mapped_column(String(60))
+    texto: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
-    # Resultado del análisis con IA
-    sentiment: Mapped[str] = mapped_column(String(12), default=SENTIMIENTO_PENDIENTE)
-    strengths: Mapped[list[str]] = mapped_column(JSON, default=list)
-    weaknesses: Mapped[list[str]] = mapped_column(JSON, default=list)
-    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
-    analysis_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    analysis_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Resultado de la moderación
+    estado: Mapped[str] = mapped_column(String(15), default=EN_REVISION, index=True)
+    categorias: Mapped[list[str]] = mapped_column(JSON, default=list)
+    motivo: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confianza: Mapped[float | None] = mapped_column(Float, nullable=True)
+    modelo: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    moderado_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Si un moderador humano cambió la decisión de la IA: "publicado" o "bloqueado"
+    decision_manual: Mapped[str | None] = mapped_column(String(15), nullable=True)
 
-    product: Mapped[Product] = relationship(back_populates="comments")
+    tema: Mapped[Tema] = relationship(back_populates="mensajes")

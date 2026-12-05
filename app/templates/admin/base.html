@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>{% block title %}Panel{% endblock %} · Administración MiTienda</title>
+  <title>{% block title %}Panel{% endblock %} · Moderación TecnoJuegos</title>
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
 </head>
 <body class="admin">
   <header class="admin-bar">
     <div class="container topbar-inner">
-      <a class="brand" href="/admin">⚙️ MiTienda <span class="brand-tag">Admin</span></a>
+      <a class="brand" href="/admin">🛡️ TecnoJuegos <span class="brand-tag">Moderación</span></a>
       <nav>
         <a href="/admin">Resumen</a>
-        <a href="/admin/productos/nuevo">+ Nuevo producto</a>
-        <a href="/" target="_blank" rel="noopener">Ver tienda ↗</a>
+        <a href="/admin/mensajes?estado=bloqueado">Bloqueados</a>
+        <a href="/admin/mensajes?estado=en_revision">En revisión</a>
+        <a href="/admin/mensajes">Todos los mensajes</a>
+        <a href="/admin/temas/nuevo">+ Nuevo tema</a>
+        <a href="/" target="_blank" rel="noopener">Ver foro ↗</a>
       </nav>
     </div>
   </header>
@@ -24,32 +27,32 @@
       {% if ia_configurada() %}
         <span class="status status-ok">● IA activa: {{ proveedor_ia() }} · {{ modelo_ia() }}{% if modelo_respaldo_ia() %} (respaldo: {{ modelo_respaldo_ia() }}){% endif %}</span>
       {% else %}
-        <span class="status status-warn">● IA no configurada: las opiniones quedarán pendientes de análisis</span>
+        <span class="status status-warn">● IA no configurada: los mensajes quedarán en revisión</span>
       {% endif %}
       {% if not admin_protegido() %}
         <span class="status status-warn">● Panel sin contraseña: define ADMIN_PASSWORD en .env</span>
       {% endif %}
       {% if estado_url %}
-        <span class="status status-live" title="La página se recarga sola cuando llega una opinión nueva o termina un análisis">⟳ Actualización automática</span>
+        <span class="status status-live" title="La página se recarga sola cuando llega un mensaje nuevo o termina una moderación">⟳ Actualización automática</span>
       {% endif %}
     </div>
 
     {% if notice %}
       <div class="flash flash-{{ notice[0] }}">{{ notice[1] }}</div>
     {% endif %}
-    {% if analizando %}
-      <div class="flash flash-info">⏳ Hay un análisis de opiniones pendientes en curso. Los resultados aparecerán solos.</div>
+    {% if moderando %}
+      <div class="flash flash-info">⏳ La IA está moderando los mensajes en revisión. Los resultados aparecerán solos.</div>
     {% endif %}
 
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="container footer">Panel de administración · análisis de opiniones con IA</footer>
+  <footer class="container footer">Panel de moderación · moderador automático de comentarios con IA</footer>
 
   {% if estado_url %}
   <script>
     // Actualización automática: cada pocos segundos se pregunta al servidor si los datos cambiaron
-    // (opinión nueva, análisis terminado, borrado). Si cambiaron, se recarga la página.
+    // (mensaje nuevo, moderación terminada, borrado). Si cambiaron, se recarga la página.
     (() => {
       const url = {{ estado_url|tojson }};
       const versionActual = {{ version|tojson }};
@@ -63,8 +66,14 @@
           const { version } = await r.json();
           if (version === versionActual) return;
           // Se quitan los avisos de la URL (?aviso=...) para no repetirlos tras recargar.
-          if (location.search) location.replace(location.pathname + location.hash);
-          else location.reload();
+          const params = new URLSearchParams(location.search);
+          if (params.has("aviso")) {
+            params.delete("aviso");
+            const q = params.toString();
+            location.replace(location.pathname + (q ? "?" + q : "") + location.hash);
+          } else {
+            location.reload();
+          }
         } catch (e) { /* sin conexión: se vuelve a intentar en el siguiente ciclo */ }
       }
 

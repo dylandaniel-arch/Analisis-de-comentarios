@@ -12,7 +12,7 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import SessionLocal, init_db
-from app.routers import admin, analysis, comments, products, shop
+from app.routers import admin, moderacion, publico, temas
 from app.security import admin_protegido
 from app import ai_service
 from app.templating import templates
@@ -29,24 +29,27 @@ async def lifespan(_app: FastAPI):
     if ai_service.is_configured():
         logger.info("IA configurada: %s con el modelo %s", ai_service.provider_label(), ai_service.get_model())
     else:
-        logger.warning("IA no configurada (%s): los comentarios quedarán como 'pendiente'.", ai_service.provider_label())
+        logger.warning("IA no configurada (%s): los mensajes quedarán 'en revisión'.", ai_service.provider_label())
     if not admin_protegido():
         logger.warning("ADMIN_PASSWORD no definida: el panel /admin no tiene contraseña.")
     yield
 
 
 app = FastAPI(
-    title="Simulador de e-commerce con análisis de opiniones por IA",
-    description="Productos, comentarios de clientes y análisis de sentimiento con IA (Google Gemini o Groq).",
+    title="Moderador automático de comentarios en foros",
+    description=(
+        "Filtra los mensajes de un foro ANTES de publicarlos: detecta lenguaje ofensivo, spam o "
+        "publicidad no deseada con IA (Google Gemini o Groq) y explica el motivo del bloqueo."
+    ),
     version="1.0.0",
     lifespan=lifespan,
 )
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-app.include_router(products.router)
-app.include_router(comments.router)
-app.include_router(analysis.router)
-app.include_router(shop.router)
+app.include_router(temas.router)
+app.include_router(moderacion.router)
+app.include_router(moderacion.admin_router)
+app.include_router(publico.router)
 app.include_router(admin.router)
 
 

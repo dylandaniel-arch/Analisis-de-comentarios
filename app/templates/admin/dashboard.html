@@ -1,111 +1,90 @@
 {% extends "admin/base.html" %}
 {% block title %}Resumen{% endblock %}
 {% block content %}
-{% set s = overview.summary %}
-{% set counts = s.sentiment_counts %}
+{% set e = resumen.estados %}
+{% set cats = resumen.categorias %}
+{% set total_cats = cats.lenguaje_ofensivo + cats.spam + cats.publicidad %}
 <div class="page-head">
-  <h1>Resumen de la tienda</h1>
-  <a class="btn btn-primary" href="/admin/productos/nuevo">+ Nuevo producto</a>
+  <h1>Resumen de moderación</h1>
+  <a class="btn btn-primary" href="/admin/temas/nuevo">+ Nuevo tema</a>
 </div>
 
-<section class="kpis">
-  <div class="kpi panel"><span class="kpi-num">{{ overview.total_products }}</span><span class="kpi-label">Productos</span></div>
-  <div class="kpi panel"><span class="kpi-num">{{ s.total_comments }}</span><span class="kpi-label">Opiniones</span></div>
-  <div class="kpi panel">
-    <span class="kpi-num">{{ '%.1f'|format(s.average_rating) if s.average_rating is not none else '—' }}</span>
-    <span class="kpi-label">Calificación media</span>
-  </div>
-  <div class="kpi panel kpi-positivo"><span class="kpi-num">{{ counts.positivo }}</span><span class="kpi-label">😊 Positivas · {{ pct(counts.positivo, s.total_comments) }}%</span></div>
-  <div class="kpi panel kpi-neutro"><span class="kpi-num">{{ counts.neutro }}</span><span class="kpi-label">😐 Neutras · {{ pct(counts.neutro, s.total_comments) }}%</span></div>
-  <div class="kpi panel kpi-negativo"><span class="kpi-num">{{ counts.negativo }}</span><span class="kpi-label">😞 Negativas · {{ pct(counts.negativo, s.total_comments) }}%</span></div>
-  <div class="kpi panel kpi-pendiente">
-    <span class="kpi-num">{{ counts.pendiente }}</span><span class="kpi-label">⏳ Pendientes de análisis</span>
-    {% if counts.pendiente %}
-      <form method="post" action="/admin/reanalizar-pendientes">
+<div class="kpis">
+  <div class="kpi panel"><span class="kpi-num">{{ resumen.total_mensajes }}</span><span class="kpi-label">💬 Mensajes recibidos</span></div>
+  <a class="kpi panel kpi-publicado" href="/admin/mensajes?estado=publicado"><span class="kpi-num">{{ e.publicado }}</span><span class="kpi-label">✅ Publicados</span></a>
+  <a class="kpi panel kpi-bloqueado" href="/admin/mensajes?estado=bloqueado"><span class="kpi-num">{{ e.bloqueado }}</span><span class="kpi-label">🚫 Bloqueados · {{ resumen.porcentaje_bloqueados }}%</span></a>
+  <div class="kpi panel kpi-en_revision">
+    <a href="/admin/mensajes?estado=en_revision"><span class="kpi-num">{{ e.en_revision }}</span><span class="kpi-label">⏳ En revisión</span></a>
+    {% if e.en_revision %}
+      <form method="post" action="/admin/moderar-pendientes">
         <input type="hidden" name="volver" value="/admin">
-        <button class="btn btn-small" type="submit">Analizar pendientes</button>
+        <button class="btn btn-small" type="submit">Moderar con IA</button>
       </form>
     {% endif %}
   </div>
+</div>
+
+<section class="panel">
+  <h2>¿Por qué se bloquean los mensajes?</h2>
+  {% if total_cats %}
+    <div class="cat-bars">
+      {% for key, label in CATEGORIAS.items() %}
+        {% set n = cats[key] %}
+        <a class="cat-row" href="/admin/mensajes?estado=bloqueado&categoria={{ key }}">
+          <span class="cat-name">{{ CATEGORIAS_ICONO[key] }} {{ label }}</span>
+          <span class="cat-track"><span class="cat-fill cat-{{ key }}" style="width: {{ pct(n, total_cats) }}%"></span></span>
+          <span class="cat-num">{{ n }}</span>
+        </a>
+      {% endfor %}
+    </div>
+    <p class="meta small">Un mensaje puede tener más de una categoría (por ejemplo, spam y publicidad a la vez).</p>
+  {% else %}
+    <p class="meta">Todavía no se ha bloqueado ningún mensaje.</p>
+  {% endif %}
 </section>
 
-{% if s.top_strengths or s.top_weaknesses %}
-<section class="panel summary">
-  <h2>Lo que más repiten los clientes en toda la tienda <span class="ai-tag">IA</span></h2>
-  <div class="top-lists">
-    <div>
-      <h3>👍 Puntos fuertes</h3>
-      <ol class="top-list">
-        {% for item in s.top_strengths %}
-          <li><span class="chip chip-good">{{ item.text }}</span> <span class="mentions">×{{ item.mentions }}</span></li>
-        {% else %}
-          <li class="meta">Sin datos todavía.</li>
-        {% endfor %}
-      </ol>
-    </div>
-    <div>
-      <h3>👎 Fallos</h3>
-      <ol class="top-list">
-        {% for item in s.top_weaknesses %}
-          <li><span class="chip chip-bad">{{ item.text }}</span> <span class="mentions">×{{ item.mentions }}</span></li>
-        {% else %}
-          <li class="meta">Sin datos todavía.</li>
-        {% endfor %}
-      </ol>
-    </div>
+<section class="table-panel">
+  <div class="page-head">
+    <h2>Últimos mensajes bloqueados</h2>
+    <a class="btn btn-small" href="/admin/mensajes?estado=bloqueado">Ver todos</a>
   </div>
+  {% if recientes %}
+    <ul class="mod-list">
+      {% for m in recientes %}
+        {% set titulo_tema = titulos.get(m.tema_id) %}
+        {% set volver = '/admin' %}
+        {% include "admin/_mensaje.html" %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="panel empty">No hay mensajes bloqueados.</p>
+  {% endif %}
 </section>
-{% endif %}
 
 <section class="panel table-panel">
-  <h2>Productos</h2>
-  {% if products %}
+  <h2>Temas del foro</h2>
+  {% if filas %}
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr>
-            <th></th><th>Producto</th><th class="num">Precio</th><th class="num">Opiniones</th>
-            <th>Calificación</th><th>Sentimiento</th><th></th>
-          </tr>
+          <tr><th>Tema</th><th>Sección</th><th class="num">Publicados</th><th class="num">Bloqueados</th><th class="num">En revisión</th><th></th></tr>
         </thead>
         <tbody>
-          {% for p in products %}
-            {% set c = p.sentiment_counts %}
+          {% for f in filas %}
             <tr>
-              <td class="thumb-cell">
-                {% if p.image_url %}<img class="thumb" src="{{ p.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-              </td>
-              <td><a href="/admin/productos/{{ p.id }}"><strong>{{ p.name }}</strong></a></td>
-              <td class="num">{{ p.price|money }}</td>
-              <td class="num">{{ p.comment_count }}</td>
-              <td>
-                {% if p.average_rating is not none %}
-                  <span class="stars">{{ p.average_rating|stars }}</span> {{ '%.1f'|format(p.average_rating) }}
-                {% else %}<span class="meta">—</span>{% endif %}
-              </td>
-              <td class="sentiment-cell">
-                {% if p.comment_count %}
-                  <div class="sentiment-bar small-bar" title="{{ c.positivo }} positivas, {{ c.neutro }} neutras, {{ c.negativo }} negativas, {{ c.pendiente }} pendientes">
-                    {% for key in ['positivo', 'neutro', 'negativo', 'pendiente'] %}
-                      {% if c[key] %}<span class="seg seg-{{ key }}" style="width: {{ pct(c[key], p.comment_count) }}%"></span>{% endif %}
-                    {% endfor %}
-                  </div>
-                  <span class="meta small">😊 {{ c.positivo }} · 😐 {{ c.neutro }} · 😞 {{ c.negativo }}{% if c.pendiente %} · ⏳ {{ c.pendiente }}{% endif %}</span>
-                {% else %}<span class="meta">Sin opiniones</span>{% endif %}
-              </td>
-              <td class="actions-cell">
-                <a class="btn btn-small" href="/admin/productos/{{ p.id }}">Ver análisis</a>
-              </td>
+              <td><a href="/admin/temas/{{ f.tema.id }}"><strong>{{ f.tema.titulo }}</strong></a></td>
+              <td><span class="section-tag">{{ f.tema.seccion }}</span></td>
+              <td class="num">{{ f.conteo.publicado }}</td>
+              <td class="num">{% if f.conteo.bloqueado %}<span class="badge badge-bloqueado">{{ f.conteo.bloqueado }}</span>{% else %}0{% endif %}</td>
+              <td class="num">{% if f.conteo.en_revision %}<span class="badge badge-en_revision">{{ f.conteo.en_revision }}</span>{% else %}0{% endif %}</td>
+              <td class="actions-cell"><a class="btn btn-small" href="/admin/temas/{{ f.tema.id }}">Moderar</a></td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   {% else %}
-    <div class="empty">
-      <p>No hay productos todavía.</p>
-      <a class="btn btn-primary" href="/admin/productos/nuevo">Sube el primero</a>
-    </div>
+    <p class="meta">No hay temas. <a href="/admin/temas/nuevo">Crea el primero</a>.</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -1,0 +1,57 @@
+{#- Tarjeta de un mensaje con su moderación y las acciones del moderador.
+    Variables: m (MensajeOut), volver (URL a la que regresar), titulo_tema (opcional). -#}
+{% set mod = m.moderacion %}
+<li class="mod-card panel estado-{{ mod.estado }}" id="m-{{ m.id }}">
+  <div class="post-head">
+    <span class="badge badge-{{ mod.estado }}">{{ ESTADOS_ICONO[mod.estado] }} {{ ESTADOS_TEXTO[mod.estado] }}</span>
+    <strong>{{ m.autor }}</strong>
+    <span class="meta small">{{ m.created_at|fecha }}</span>
+    {% if titulo_tema %}<a class="meta small" href="/admin/temas/{{ m.tema_id }}">en «{{ titulo_tema }}»</a>{% endif %}
+    {% if mod.decision_manual %}<span class="badge badge-manual" title="Un moderador cambió la decisión">👤 Decisión manual</span>{% endif %}
+  </div>
+
+  <p class="post-text">{{ m.texto }}</p>
+
+  <div class="analysis">
+    {% if mod.categorias %}
+      <div class="chips">
+        <span class="chips-label">Categorías:</span>
+        {% for c in mod.categorias %}<span class="chip chip-{{ c }}">{{ CATEGORIAS_ICONO[c] }} {{ CATEGORIAS[c] }}</span>{% endfor %}
+      </div>
+    {% endif %}
+    {% if mod.estado == 'en_revision' %}
+      <p class="reason reason-warn">⚠️ {{ mod.error or 'Pendiente de moderación.' }}</p>
+    {% elif mod.motivo %}
+      <p class="reason">💬 {{ mod.motivo }}</p>
+    {% endif %}
+    {% if mod.confianza is not none and mod.modelo %}
+      <span class="meta small">Confianza de la IA: {{ (mod.confianza * 100)|round|int }}% · {{ mod.modelo }}</span>
+    {% endif %}
+  </div>
+
+  <div class="mod-actions">
+    {% if mod.estado != 'publicado' %}
+      <form method="post" action="/admin/mensajes/{{ m.id }}/aprobar">
+        <input type="hidden" name="volver" value="{{ volver }}">
+        <button class="btn btn-small btn-approve" type="submit">✅ Aprobar y publicar</button>
+      </form>
+    {% endif %}
+    {% if mod.estado != 'bloqueado' %}
+      <form method="post" action="/admin/mensajes/{{ m.id }}/bloquear" class="inline-form">
+        <input type="hidden" name="volver" value="{{ volver }}">
+        <select name="categoria" aria-label="Motivo del bloqueo">
+          {% for key, label in CATEGORIAS.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-small btn-danger" type="submit">🚫 Bloquear</button>
+      </form>
+    {% endif %}
+    <form method="post" action="/admin/mensajes/{{ m.id }}/remoderar">
+      <input type="hidden" name="volver" value="{{ volver }}">
+      <button class="btn btn-small" type="submit">🔁 Moderar de nuevo con IA</button>
+    </form>
+    <form method="post" action="/admin/mensajes/{{ m.id }}/eliminar" onsubmit="return confirm('¿Eliminar este mensaje definitivamente?');">
+      <input type="hidden" name="volver" value="{{ volver }}">
+      <button class="btn-link" type="submit">Eliminar</button>
+    </form>
+  </div>
+</li>

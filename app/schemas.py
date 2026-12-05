@@ -1,57 +1,83 @@
-"""Esquemas Pydantic de entrada/salida."""
+"""Esquemas Pydantic: reglas de validación de los datos de entrada y salida."""
 
+import unicodedata
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Sentimiento = Literal["positivo", "negativo", "neutro"]
-EstadoSentimiento = Literal["positivo", "negativo", "neutro", "pendiente"]
+Decision = Literal["aprobado", "bloqueado"]
+Categoria = Literal["lenguaje_ofensivo", "spam", "publicidad"]
+Estado = Literal["publicado", "bloqueado", "en_revision"]
 
-MAX_PUNTOS = 10
-MAX_LARGO_PUNTO = 200
+MAX_MOTIVO = 400
+MOTIVO_APROBADO = "El mensaje es respetuoso y no contiene spam ni publicidad."
+
+_DECISIONES = {
+    "aprobado": "aprobado", "aprobada": "aprobado", "aprobar": "aprobado", "aceptado": "aprobado",
+    "permitido": "aprobado", "publicar": "aprobado", "publicado": "aprobado",
+    "approved": "aprobado", "approve": "aprobado", "allow": "aprobado", "allowed": "aprobado",
+    "bloqueado": "bloqueado", "bloqueada": "bloqueado", "bloquear": "bloqueado", "rechazado": "bloqueado",
+    "rechazar": "bloqueado", "blocked": "bloqueado", "block": "bloqueado", "reject": "bloqueado", "rejected": "bloqueado",
+}
+_CATEGORIAS = {
+    "lenguaje_ofensivo": "lenguaje_ofensivo", "ofensivo": "lenguaje_ofensivo", "insulto": "lenguaje_ofensivo",
+    "insultos": "lenguaje_ofensivo", "acoso": "lenguaje_ofensivo", "odio": "lenguaje_ofensivo",
+    "discurso_de_odio": "lenguaje_ofensivo", "discriminacion": "lenguaje_ofensivo", "amenaza": "lenguaje_ofensivo",
+    "amenazas": "lenguaje_ofensivo", "toxico": "lenguaje_ofensivo", "toxicidad": "lenguaje_ofensivo",
+    "offensive": "lenguaje_ofensivo", "offensive_language": "lenguaje_ofensivo", "hate": "lenguaje_ofensivo",
+    "harassment": "lenguaje_ofensivo", "insult": "lenguaje_ofensivo",
+    "spam": "spam", "phishing": "spam", "estafa": "spam", "fraude": "spam", "scam": "spam",
+    "publicidad": "publicidad", "publicidad_no_deseada": "publicidad", "anuncio": "publicidad",
+    "promocion": "publicidad", "comercial": "publicidad", "venta": "publicidad",
+    "advertising": "publicidad", "ads": "publicidad", "promotion": "publicidad",
+}
+
+
+def _clave(texto: str) -> str:
+    """minúsculas, sin tildes y con guiones bajos: 'Lenguaje Ofensivo' -> 'lenguaje_ofensivo'."""
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFKD", texto.casefold()) if not unicodedata.combining(c))
+    return "_".join(sin_tildes.replace("-", " ").split())
 
 
 # --------------------------------------------------------------------------- #
-# Análisis con IA (esquema que debe devolver el modelo)
+# Respuesta de la IA (esquema JSON que debe devolver el modelo)
 # --------------------------------------------------------------------------- #
-class AnalysisResult(BaseModel):
-    sentimiento: Sentimiento
-    puntos_fuertes: list[str] = Field(default_factory=list)
-    fallos: list[str] = Field(default_factory=list)
+class ModeracionIA(BaseModel):
+    """Decisión del moderador automático. Si el JSON de la IA no cumple esto, se rechaza."""
+
+    decision: Decision
+    categorias: list[Categoria] = Field(default_factory=list)
+    motivo: str = ""
     confianza: float = Field(ge=0, le=1)
 
-    @field_validator("sentimiento", mode="before")
+    @field_validator("decision", mode="before")
     @classmethod
-    def _normalizar_sentimiento(cls, v):
-        if isinstance(v, str):
-            v = v.strip().lower()
-            return {
-                "positive": "positivo",
-                "negative": "negativo",
-                "neutral": "neutro",
-                "mixto": "neutro",
-                "mixed": "neutro",
-            }.get(v, v)
-        return v
+    def _normalizar_decision(cls, v):
+        return _DECISIONES.get(_clave(v), v) if isinstance(v, str) else v
 
-    @field_validator("puntos_fuertes", "fallos", mode="before")
+    @field_validator("categorias", mode="before")
     @classmethod
-    def _limpiar_lista(cls, v):
+    def _normalizar_categorias(cls, v):
         if v is None:
             return []
+        if isinstance(v, str):
+            v = [v]
         if not isinstance(v, list):
             return v  # que falle la validación
-        limpios, vistos = [], set()
+        limpias: list[str] = []
         for item in v:
-            if not isinstance(item, str):
-                continue
-            texto = " ".join(item.split())[:MAX_LARGO_PUNTO]
-            clave = texto.casefold()
-            if texto and clave not in vistos:
-                vistos.add(clave)
-                limpios.append(texto)
-        return limpios[:MAX_PUNTOS]
+            cat = _CATEGORIAS.get(_clave(item)) if isinstance(item, str) else None
+            if cat and cat not in limpias:
+                limpias.append(cat)
+        return limpias
+
+    @field_validator("motivo", mode="before")
+    @classmethod
+    def _limpiar_motivo(cls, v):
+        if v is None:
+            return ""
+        return " ".join(v.split())[:MAX_MOTIVO] if isinstance(v, str) else v
 
     @field_validator("confianza", mode="before")
     @classmethod
@@ -61,106 +87,117 @@ class AnalysisResult(BaseModel):
             return v / 100
         return v
 
+    @model_validator(mode="after")
+    def _coherencia(self):
+        if self.decision == "aprobado":
+            self.categorias = []
+            self.motivo = self.motivo or MOTIVO_APROBADO
+        else:
+            if not self.categorias:
+                raise ValueError("Un mensaje bloqueado debe indicar al menos una categoría válida.")
+            if not self.motivo:
+                raise ValueError("Un mensaje bloqueado debe explicar el motivo.")
+        return self
 
-class AnalyzeRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=2000, examples=["La batería dura muchísimo, pero la pantalla se raya fácil."])
+
+class ModerarRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    texto: str = Field(min_length=1, max_length=2000, examples=["Compra seguidores baratos en mi web, escríbeme al WhatsApp!!!"])
+    tema: str | None = Field(default=None, max_length=150, description="Título del hilo, para dar contexto (opcional)")
 
-class AnalyzeResponse(BaseModel):
+
+class ModerarResponse(BaseModel):
     ok: bool
-    analysis: AnalysisResult | None = None
+    moderacion: ModeracionIA | None = None
     error: str | None = None
-    model: str
+    modelo: str
 
 
 # --------------------------------------------------------------------------- #
-# Productos
+# Temas (hilos del foro)
 # --------------------------------------------------------------------------- #
-class ProductCreate(BaseModel):
+class TemaCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    name: str = Field(min_length=1, max_length=120, examples=["Auriculares inalámbricos"])
-    description: str = Field(min_length=1, max_length=5000, examples=["Bluetooth 5.3, 30 h de batería."])
-    price: float = Field(ge=0, le=100_000_000, allow_inf_nan=False, examples=[49.99])
-    image_url: HttpUrl | None = Field(default=None, examples=["https://picsum.photos/seed/audio/600/450"])
-
-    @field_validator("image_url", mode="before")
-    @classmethod
-    def _vacio_a_none(cls, v):
-        if isinstance(v, str) and not v.strip():
-            return None
-        return v
-
-    @field_validator("price")
-    @classmethod
-    def _redondear(cls, v: float) -> float:
-        return round(v, 2)
+    titulo: str = Field(min_length=3, max_length=150, examples=["¿Qué laptop me recomiendan para programar?"])
+    seccion: str = Field(min_length=1, max_length=40, examples=["Hardware"])
+    descripcion: str = Field(min_length=1, max_length=2000, examples=["Busco algo para estudiar programación."])
 
 
-class SentimentCounts(BaseModel):
-    positivo: int = 0
-    negativo: int = 0
-    neutro: int = 0
-    pendiente: int = 0
+class ConteoEstados(BaseModel):
+    publicado: int = 0
+    bloqueado: int = 0
+    en_revision: int = 0
 
 
-class TopItem(BaseModel):
-    text: str
-    mentions: int
+class ConteoCategorias(BaseModel):
+    lenguaje_ofensivo: int = 0
+    spam: int = 0
+    publicidad: int = 0
 
 
-class ProductSummary(BaseModel):
-    total_comments: int
-    sentiment_counts: SentimentCounts
-    average_rating: float | None
-    top_strengths: list[TopItem]
-    top_weaknesses: list[TopItem]
-
-
-class ProductOut(BaseModel):
+class TemaOut(BaseModel):
     id: int
-    name: str
-    description: str
-    price: float
-    image_url: str | None
+    titulo: str
+    seccion: str
+    descripcion: str
     created_at: datetime
-    comment_count: int
-    average_rating: float | None
-    sentiment_counts: SentimentCounts
+    mensajes_publicados: int
+    ultimo_mensaje_at: datetime | None
 
 
 # --------------------------------------------------------------------------- #
-# Comentarios
+# Mensajes
 # --------------------------------------------------------------------------- #
-class CommentCreate(BaseModel):
+class MensajeCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    customer_name: str = Field(min_length=1, max_length=80, examples=["Ana"])
-    comment: str = Field(min_length=1, max_length=2000, examples=["Suenan genial, pero el estuche se abre solo."])
-    rating: int | None = Field(default=None, ge=1, le=5, examples=[4])
+    autor: str = Field(min_length=1, max_length=60, examples=["Ana"])
+    texto: str = Field(min_length=1, max_length=2000, examples=["Yo uso una con 16 GB de RAM y me va perfecto."])
 
 
-class CommentAnalysis(BaseModel):
-    sentimiento: EstadoSentimiento
-    puntos_fuertes: list[str]
-    fallos: list[str]
+class MensajePublico(BaseModel):
+    """Lo que cualquiera ve en el foro (solo mensajes publicados)."""
+
+    id: int
+    autor: str
+    texto: str
+    created_at: datetime
+
+
+class Moderacion(BaseModel):
+    estado: Estado
+    categorias: list[str]
+    motivo: str | None
     confianza: float | None
-    model: str | None
+    modelo: str | None
     error: str | None
-    analyzed_at: datetime | None
+    moderado_at: datetime | None
+    decision_manual: str | None
 
 
-class CommentOut(BaseModel):
+class MensajeOut(BaseModel):
+    """Mensaje con el resultado de su moderación (para el autor y el moderador)."""
+
     id: int
-    product_id: int
-    customer_name: str
-    comment: str
-    rating: int | None
+    tema_id: int
+    autor: str
+    texto: str
     created_at: datetime
-    analysis: CommentAnalysis
+    moderacion: Moderacion
 
 
-class ProductDetail(ProductOut):
-    summary: ProductSummary
-    comments: list[CommentOut]
+class TemaDetalle(TemaOut):
+    mensajes: list[MensajePublico]
+
+
+class ResumenModeracion(BaseModel):
+    total_mensajes: int
+    estados: ConteoEstados
+    categorias: ConteoCategorias
+    porcentaje_bloqueados: float
+
+
+class BloquearRequest(BaseModel):
+    categoria: Categoria = Field(default="spam", description="Motivo del bloqueo manual")
