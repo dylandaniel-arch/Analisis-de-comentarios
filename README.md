@@ -305,3 +305,13 @@ docker-compose.yml
 .gitignore
 .dockerignore
 ```
+
+---
+
+## Integrantes del equipo
+
+- Andrés Mendoza
+- Maikel García
+- Francisco Escalona
+- Alessandro Lugo
+- Dylan López
