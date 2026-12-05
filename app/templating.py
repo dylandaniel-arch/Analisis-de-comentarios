@@ -10,6 +10,7 @@ from app.models import CATEGORIAS
 from app.security import admin_protegido
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
@@ -26,6 +27,15 @@ def pct(part: int, total: int) -> float:
     return round(100 * part / total, 1) if total else 0.0
 
 
+def version_estatico(nombre: str) -> str:
+    """Huella del archivo (fecha de modificación) para la URL: si el CSS cambia, la URL
+    cambia y el navegador descarga la versión nueva en lugar de usar la de su caché."""
+    try:
+        return str(int((STATIC_DIR / nombre).stat().st_mtime))
+    except OSError:
+        return "0"
+
+
 def inicial(nombre: str) -> str:
     return (nombre.strip()[:1] or "?").upper()
 
@@ -33,6 +43,7 @@ def inicial(nombre: str) -> str:
 templates.env.filters.update(fecha=fecha, inicial=inicial)
 templates.env.globals.update(
     pct=pct,
+    version_estatico=version_estatico,
     CATEGORIAS=CATEGORIAS,
     CATEGORIAS_ICONO=CATEGORIAS_ICONO,
     ESTADOS_TEXTO=ESTADOS_TEXTO,

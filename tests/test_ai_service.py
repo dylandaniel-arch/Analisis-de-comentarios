@@ -201,6 +201,43 @@ def test_gemini_cuota_agotada_usa_respaldo(gemini):
     assert len(fake.calls) == 2
 
 
+def test_gemini_pide_razonamiento_minimo(gemini):
+    """Clasificar no necesita razonamiento largo: pedir el mínimo hace que responda mucho antes."""
+    fake = gemini(FakeGemini({"gemini-3.5-flash": RESPUESTA_OK}))
+    assert procesar("x").ok
+    assert fake.calls[0]["config"].thinking_config.thinking_level.name == "MINIMAL"
+
+
+def test_gemini_sin_soporte_de_razonamiento_repite_sin_el(gemini):
+    class SinThinking(FakeGemini):
+        async def _generate(self, *, model, contents, config):
+            if config.thinking_config is not None:
+                self.calls.append({"model": model, "contents": contents, "config": config})
+                raise genai_errors.ClientError(400, {"error": {"code": 400, "message": "thinking_level is not supported", "status": "INVALID_ARGUMENT"}})
+            return await super()._generate(model=model, contents=contents, config=config)
+
+    fake = gemini(SinThinking({"gemini-3.5-flash": RESPUESTA_OK}))
+    assert procesar("x").ok and procesar("y").ok
+    # 1.ª llamada: con razonamiento (400) y sin él (OK); 2.ª: ya sin él directamente.
+    assert [c["config"].thinking_config is None for c in fake.calls] == [False, True, True]
+
+
+def test_gemini_modelo_sin_cuota_se_salta_un_rato(gemini, monkeypatch):
+    """Tras un 429, los siguientes mensajes van directo al respaldo durante un minuto."""
+    reloj = [1000.0]
+    monkeypatch.setattr(ai_service.time, "monotonic", lambda: reloj[0])
+    fake = gemini(FakeGemini({"gemini-3.5-flash": gemini_error(429, "RESOURCE_EXHAUSTED"), "gemini-3.5-flash-lite": RESPUESTA_OK}))
+
+    assert procesar("x").model == "gemini-3.5-flash-lite"
+    assert procesar("y").model == "gemini-3.5-flash-lite"
+    assert [c["model"] for c in fake.calls] == ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
+
+    reloj[0] += ai_service.PAUSA_MODELO_SATURADO_SEGUNDOS + 1  # pasado el minuto, se vuelve a probar el principal
+    fake.calls.clear()
+    procesar("z")
+    assert [c["model"] for c in fake.calls] == ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
+
+
 def test_gemini_ambos_sin_cuota(gemini):
     gemini(FakeGemini({"gemini-3.5-flash": gemini_error(429), "gemini-3.5-flash-lite": gemini_error(429)}))
     out = procesar("x")

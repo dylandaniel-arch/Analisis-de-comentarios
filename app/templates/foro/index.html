@@ -1,25 +1,38 @@
 {% extends "base.html" %}
 {% block title %}Temas{% endblock %}
 {% block content %}
-<section class="hero">
-  <h1>Comunidad TecnoJuegos</h1>
-  <p class="meta">Habla de hardware, programación y videojuegos. Para mantener la comunidad sana, cada mensaje
-    pasa por un <strong>moderador automático con IA</strong> antes de publicarse: no se permiten insultos, spam ni publicidad.</p>
+{% set iconos = {"Hardware": "🖥️", "Videojuegos": "🎮", "Programación": "💻", "Soporte técnico": "🛠️", "Consolas": "🕹️", "Comunidad": "👋"} %}
+<section class="hero panel">
+  <div class="hero-icon" aria-hidden="true">💬</div>
+  <div class="hero-text">
+    <h1>Comunidad TecnoJuegos</h1>
+    <p>Habla de hardware, programación y videojuegos. Para mantener la comunidad sana, cada mensaje
+      pasa por un <strong>moderador automático con IA</strong> antes de publicarse.</p>
+    <ul class="rules" aria-label="Normas del foro">
+      <li>🚫 Sin insultos</li>
+      <li>📨 Sin spam</li>
+      <li>📢 Sin publicidad</li>
+    </ul>
+  </div>
 </section>
 
 {% if temas %}
+  <div class="list-head">
+    <h2>Temas</h2>
+    <span class="meta">{{ temas|length }} tema{{ '' if temas|length == 1 else 's' }} · {{ temas|sum(attribute='mensajes_publicados') }} mensajes publicados</span>
+  </div>
   <ul class="topic-list">
     {% for t in temas %}
       <li>
         <a class="topic panel" href="/temas/{{ t.id }}">
+          <span class="topic-icon" aria-hidden="true">{{ iconos.get(t.seccion, "💬") }}</span>
           <div class="topic-main">
             <span class="section-tag">{{ t.seccion }}</span>
-            <h2>{{ t.titulo }}</h2>
+            <h3>{{ t.titulo }}</h3>
             <p class="meta">{{ t.descripcion|truncate(140) }}</p>
           </div>
           <div class="topic-stats">
-            <span class="topic-count">{{ t.mensajes_publicados }}</span>
-            <span class="meta small">respuesta{{ '' if t.mensajes_publicados == 1 else 's' }}</span>
+            <span class="topic-count">💬 {{ t.mensajes_publicados }} respuesta{{ '' if t.mensajes_publicados == 1 else 's' }}</span>
             {% if t.ultimo_mensaje_at %}<span class="meta small">Última: {{ t.ultimo_mensaje_at|fecha }}</span>{% endif %}
           </div>
         </a>

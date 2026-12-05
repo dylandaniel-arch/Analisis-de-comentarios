@@ -7,6 +7,9 @@ Reglas de ingeniería aplicadas:
 - Salida estructurada: el prompt (en español) exige responder SOLO en JSON y la
   respuesta se valida con el modelo Pydantic `ModeracionIA`.
 - Tolerancia a fallos: timeouts, reintentos, modelo de respaldo y manejo de errores.
+- Velocidad: el autor espera la decisión antes de publicar, así que se pide a Gemini el
+  razonamiento mínimo (clasificar un mensaje no necesita más) y, si el modelo principal
+  está saturado o sin cuota, se usa directamente el de respaldo durante un minuto.
   `procesar_con_ia` nunca lanza excepciones: si algo falla devuelve un resultado sin
   decisión y con un mensaje claro, y el mensaje queda «en revisión» (no se publica).
 
@@ -22,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
@@ -45,6 +49,12 @@ RETRYABLE_STATUS = [429, 500, 502, 503, 504]  # errores que activan el modelo de
 # El SDK solo reintenta los errores temporales del servidor. Un 429 suele ser la cuota
 # diaria del plan gratuito agotada: reintentar no sirve, se pasa directo al respaldo.
 SDK_RETRY_STATUS = [500, 502, 503, 504]
+# Si un modelo responde saturado o sin cuota, se salta durante este tiempo y se usa el de
+# respaldo directamente, en vez de esperar a que vuelva a fallar con cada mensaje.
+PAUSA_MODELO_SATURADO_SEGUNDOS = 60.0
+# Clasificar un mensaje no necesita razonamiento largo: con el mínimo, Gemini responde en
+# ~1 s en lugar de ~5 s (medido con gemini-3.5-flash: 406 tokens de razonamiento por mensaje).
+GEMINI_THINKING_LEVEL = "MINIMAL"
 
 SYSTEM_PROMPT = """Eres el moderador automático de un foro en español sobre tecnología y videojuegos.
 Cada mensaje pasa por ti ANTES de publicarse. Decide si se publica o se bloquea y responde
@@ -206,6 +216,24 @@ async def _call_groq(api_key: str, model: str, user_message: str) -> tuple[str, 
 # --------------------------------------------------------------------------- #
 _gemini_client = None
 _gemini_key: str | None = None
+_modelo_pausado_hasta: dict[str, float] = {}  # modelo -> momento (time.monotonic) en que se vuelve a probar
+_modelos_sin_thinking: set[str] = set()  # modelos que no aceptan configurar el razonamiento
+
+
+def _ordenar_candidatos(candidates: list[str]) -> list[str]:
+    """Pone al final los modelos que fallaron hace poco por saturación o cuota."""
+    ahora = time.monotonic()
+    disponibles = [m for m in candidates if _modelo_pausado_hasta.get(m, 0.0) <= ahora]
+    return disponibles + [m for m in candidates if m not in disponibles]
+
+
+def _config_gemini(base, model: str):
+    """Configuración con razonamiento mínimo, salvo para modelos que no lo admiten."""
+    from google.genai import types
+
+    if model in _modelos_sin_thinking:
+        return base
+    return base.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_level=GEMINI_THINKING_LEVEL)})
 
 
 def _get_gemini_client(api_key: str):
@@ -249,14 +277,24 @@ async def _call_gemini(api_key: str, model: str, user_message: str) -> tuple[str
         max_output_tokens=4096,
         safety_settings=sin_bloqueo,
     )
-    candidates = [model] + ([fb] if (fb := get_fallback_model()) else [])
+    candidates = _ordenar_candidatos([model] + ([fb] if (fb := get_fallback_model()) else []))
     saturado: errors.APIError | None = None
 
     for current in candidates:
         try:
-            response = await _get_gemini_client(api_key).aio.models.generate_content(
-                model=current, contents=user_message, config=config
-            )
+            client = _get_gemini_client(api_key)
+            try:
+                response = await client.aio.models.generate_content(
+                    model=current, contents=user_message, config=_config_gemini(config, current)
+                )
+            except errors.APIError as exc:
+                # Un modelo que no admite configurar el razonamiento responde 400: se repite
+                # la llamada sin esa opción y se recuerda para no volver a intentarlo.
+                if exc.code != 400 or "think" not in str(exc).lower() or current in _modelos_sin_thinking:
+                    raise
+                logger.info("El modelo %s no admite thinking_level: se llama sin él", current)
+                _modelos_sin_thinking.add(current)
+                response = await client.aio.models.generate_content(model=current, contents=user_message, config=config)
             text = response.text
             if not text:
                 raise AIProviderError("Gemini devolvió una respuesta vacía (posible bloqueo por sus filtros de seguridad).")
@@ -269,6 +307,7 @@ async def _call_gemini(api_key: str, model: str, user_message: str) -> tuple[str
             logger.warning("Error de Gemini %s (%s) con %s", exc.code, exc.status, current)
             if exc.code in RETRYABLE_STATUS:
                 saturado = exc
+                _modelo_pausado_hasta[current] = time.monotonic() + PAUSA_MODELO_SATURADO_SEGUNDOS
                 continue  # probar con el modelo de respaldo, si lo hay
             message = str(exc)
             if exc.code == 404:

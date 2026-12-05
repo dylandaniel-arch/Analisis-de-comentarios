@@ -36,6 +36,9 @@ def _entorno_controlado(monkeypatch):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("ADMIN_USER", ADMIN[0])
     monkeypatch.setenv("ADMIN_PASSWORD", ADMIN[1])
+    # Cada test empieza sin modelos «en pausa» ni modelos marcados sin razonamiento configurable.
+    monkeypatch.setattr(ai_service, "_modelo_pausado_hasta", {})
+    monkeypatch.setattr(ai_service, "_modelos_sin_thinking", set())
 
 
 @pytest.fixture()
