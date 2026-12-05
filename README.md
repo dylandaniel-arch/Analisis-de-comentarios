@@ -324,8 +324,8 @@ docker-compose.yml
 
 ## Integrantes del equipo
 
+- Dylan López
+- Alessandro Lugo
 - Andrés Mendoza
 - Maikel García
 - Francisco Escalona
-- Alessandro Lugo
-- Dylan López
