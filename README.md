@@ -21,6 +21,20 @@ Si la IA no está disponible (no hay clave, la API falla, está saturada o devue
 
 **Stack:** FastAPI · SQLAlchemy + SQLite · Jinja2 + CSS · IA con **Google Gemini** (SDK `google-genai`) o **Groq** (SDK `groq`) · Docker.
 
+> ### 🔑 ¿Cómo entro al panel de administrador?
+>
+> El usuario y la contraseña **los define cada uno en su propio archivo `.env`** (variables `ADMIN_USER` y `ADMIN_PASSWORD`). Por seguridad, la contraseña real del equipo no está en GitHub.
+>
+> Si creaste tu `.env` copiando `.env.example` sin cambiar nada (paso 1), entra en <http://localhost:8000/admin> con:
+>
+> | Usuario | Contraseña |
+> |---------|------------|
+> | `admin` | `cambia_esta_clave` |
+>
+> Para usar otra, cámbiala en `.env` y reinicia (`docker compose up -d --force-recreate`). Si dejas `ADMIN_PASSWORD` vacía, el panel se abre sin pedir nada (solo para pruebas).
+>
+> Para que la IA analice las opiniones, pon también tu clave gratuita de Gemini en `GEMINI_API_KEY` (se obtiene en <https://aistudio.google.com/apikey>). Sin clave, la aplicación funciona igual, pero las opiniones quedan como «pendiente».
+
 ---
 
 ## 1. Configuración (`.env`)
